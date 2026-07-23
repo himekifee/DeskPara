@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "repositories": [
+    { "id": "google", "url": "https://dl.google.com/dl/android/maven2/" },
+    { "id": "mavenCentral", "url": "https://repo.maven.apache.org/maven2/" },
+    { "id": "gradlePluginPortal", "url": "https://plugins.gradle.org/m2/" },
+    { "id": "jitpackSherpaOnnx", "url": "https://jitpack.io/" }
+  ],
+  "tools": [
+    {
+      "id": "gradle",
+      "version": "9.5.0",
+      "url": "https://services.gradle.org/distributions/gradle-9.5.0-bin.zip",
+      "sha256": "553c78f50dafcd54d65b9a444649057857469edf836431389695608536d6b746"
+    },
+    {
+      "id": "android-command-line-tools",
+      "version": "19.0",
+      "url": "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip",
+      "sha256": "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+    },
+    {
+      "id": "android-platform",
+      "version": "37.0-r02",
+      "url": "https://dl.google.com/android/repository/platform-37.0_r02.zip",
+      "sha256": "840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d"
+    },
+    {
+      "id": "android-build-tools",
+      "version": "36.0.0",
+      "url": "https://dl.google.com/android/repository/build-tools_r36_linux.zip",
+      "sha256": "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b"
+    },
+    {
+      "id": "android-platform-tools",
+      "version": "37.0.0",
+      "url": "https://dl.google.com/android/repository/platform-tools_r37.0.0-linux.zip",
+      "sha256": "198ae156ab285fa555987219af237b31102fefe8b9d2bc274708a8d4f2865a07"
+    },
+    {
+      "id": "minisign",
+      "version": "0.12",
+      "url": "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz",
+      "sha256": "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73"
+    },
+    {
+      "id": "gitleaks",
+      "version": "8.28.0",
+      "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz",
+      "sha256": "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb"
+    },
+    {
+      "id": "shellcheck",
+      "version": "0.10.0",
+      "url": "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz",
+      "sha256": "6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87"
+    },
+    {
+      "id": "java-json-canonicalization",
+      "version": "1.1",
+      "url": "https://repo1.maven.org/maven2/io/github/erdtman/java-json-canonicalization/1.1/java-json-canonicalization-1.1.jar",
+      "sha256": "ed12a01f28d147898312963a1f704e90290b67a61f34fa3a761f41c134f4e691"
+    },
+    {
+      "id": "sherpa-onnx-android-aar",
+      "version": "1.13.4",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-1.13.4.aar",
+      "sha256": "03f9c4df965f21c71269365a7951a7f23b5696fddd093fa318c80d65550ab780"
+    }
+  ],
+  "ciActions": [
+    { "uses": "actions/checkout", "version": "4.2.2", "commitSha": "11bd71901bbe5b1630ceea73d27597364c9af683" },
+    { "uses": "actions/setup-java", "version": "4.7.1", "commitSha": "c5195efecf7bdfc987ee8bae7a71cb8b11521c00" },
+    { "uses": "gradle/actions/setup-gradle", "version": "4.4.2", "commitSha": "017a9effdb900e5b5b2fddfb590a105619dca3c3" },
+    { "uses": "actions/upload-artifact", "version": "4.6.2", "commitSha": "ea165f8d65b6e75b540449e92b4886f43607fa02" }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "sealedBase": {
+    "task": 1,
+    "requiredCommitSubject": "build(android): bootstrap pinned modular project"
+  },
+  "historyPolicy": {
+    "merge": "--no-ff",
+    "rebase": "forbidden",
+    "squash": "forbidden",
+    "conflictAction": "abort-and-rerun-from-new-sealed-base"
+  },
+  "waves": [
+    { "wave": 1, "branches": [2, 3, 4, 5], "baseTask": 1, "parallel": true },
+    { "wave": 2, "sequence": [6, 7, 8, 9, 10], "parallel": false },
+    { "wave": 3, "branches": [11, 12, 13, 14, 15, 16], "baseTask": 10, "integratorTask": 17, "parallel": true },
+    { "wave": 4, "branches": [18, 20], "sequenceAfter": [19, 21, 22], "parallel": true },
+    { "wave": 5, "baselineTask": 23, "branches": [24, 25, 26], "integratorTask": 27, "parallel": true }
+  ],
+  "finalVerification": {
+    "afterTask27": ["F1", "F2", "F4-source"],
+    "afterF2": ["F3", "F4-artifact"]
+  },
+  "requiredAfterEveryMerge": [
+    "clean",
+    "jvmTest",
+    "testDebugUnitTest",
+    "lintDebug",
+    "assembleDebug",
+    "assembleRelease"
+  ]
+}

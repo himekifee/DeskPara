@@ -1,0 +1,29 @@
+# Gradle and IDE state
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+
+# Android build outputs and signing material
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Protected external inputs
+external-inputs/**
+!external-inputs/
+!external-inputs/trust/
+!external-inputs/trust/evidence.pub
+
+# Generated execution evidence and session state
+.omo/evidence/
+.omo/run-continuation/
+.omo/boulder.json
+.omo/start-work/ledger.jsonl
+
+# OS and editor files
+.DS_Store
+*.swp
+*~

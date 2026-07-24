@@ -1,16 +1,32 @@
 package ai.deskpara.waterbar
 
 import ai.deskpara.waterbar.stage.AnimationRecipe
+import ai.deskpara.waterbar.conversation.ConversationRuntime
+import ai.deskpara.waterbar.conversation.RuntimeConfiguration
+import ai.deskpara.waterbar.conversation.RuntimeFailure
+import ai.deskpara.waterbar.conversation.TraceEntry
+import ai.deskpara.waterbar.domain.ConversationState
+import ai.deskpara.waterbar.domain.EffectId
+import ai.deskpara.waterbar.domain.EffectToken
+import ai.deskpara.waterbar.domain.SessionGeneration
+import ai.deskpara.waterbar.domain.SessionTrigger
+import ai.deskpara.waterbar.domain.TurnOrdinal
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StageControllerTest {
     @Test
     fun `screen start is visible active and stop clears all content`() {
-        val controller = StageController()
+        val controller = StageController(FakeConversationRuntime())
         controller.startFromScreen()
         assertTrue(controller.uiState.value.active)
         assertTrue(controller.uiState.value.sensitive)
@@ -26,7 +42,7 @@ class StageControllerTest {
 
     @Test
     fun `admin cannot open over capture and credential is destroyed on every exit`() {
-        val controller = StageController()
+        val controller = StageController(FakeConversationRuntime())
         controller.startFromScreen()
         controller.openAdmin()
         assertFalse(controller.uiState.value.adminVisible)
@@ -47,7 +63,7 @@ class StageControllerTest {
 
     @Test
     fun `reset requires a separate confirmation`() {
-        val controller = StageController()
+        val controller = StageController(FakeConversationRuntime())
         controller.openAdmin()
         controller.updateAdmin { it.copy(modelId = "changed") }
         controller.requestReset()
@@ -62,7 +78,7 @@ class StageControllerTest {
 
     @Test
     fun `quiet mode is immediate and stable across stop`() {
-        val controller = StageController()
+        val controller = StageController(FakeConversationRuntime())
         controller.startFromScreen()
         controller.setQuiet(true)
         assertEquals(AnimationRecipe.QUIET, controller.uiState.value.recipe)
@@ -74,4 +90,36 @@ class StageControllerTest {
         assertEquals(AnimationRecipe.IDLE, controller.uiState.value.recipe)
         assertEquals(2_000, ADMIN_HOLD_MILLIS)
     }
+
+    @Test
+    fun `start stays disabled through cooldown and rearms only at idle`() = runTest {
+        val runtime = FakeConversationRuntime()
+        val controller = StageController(runtime)
+        controller.bind(backgroundScope)
+        val generation = SessionGeneration(2)
+        val token = EffectToken(generation, TurnOrdinal(1), EffectId(9))
+
+        runtime.mutableState.value = ConversationState.Cooldown(generation, 15_000, token, quietMode = false)
+        runCurrent()
+        assertFalse(controller.uiState.value.startEnabled)
+
+        runtime.mutableState.value = ConversationState.Idle(generation, quietMode = false, hotwordArmed = true)
+        runCurrent()
+        assertTrue(controller.uiState.value.startEnabled)
+    }
+}
+
+private class FakeConversationRuntime : ConversationRuntime {
+    val mutableState = MutableStateFlow<ConversationState>(ConversationState.Idle())
+    override val state: StateFlow<ConversationState> = mutableState
+    override val failure: StateFlow<RuntimeFailure?> = MutableStateFlow(null)
+    override val trace: StateFlow<List<TraceEntry>> = MutableStateFlow(emptyList())
+
+    override fun start(configuration: RuntimeConfiguration, trigger: SessionTrigger) = Unit
+
+    override fun setQuiet(enabled: Boolean) = Unit
+
+    override fun cancel() = Unit
+
+    override fun lifecycleStopped() = Unit
 }

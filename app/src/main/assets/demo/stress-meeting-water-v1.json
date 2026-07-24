@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "stress-meeting-water",
+  "turns": [
+    {
+      "reply": "今天是哪场会把你电量吸干了？",
+      "mood": "annoyed_cute",
+      "end": false,
+      "drink_name": null,
+      "speak": true,
+      "next_input": {
+        "mic_seconds": 8,
+        "camera": "off",
+        "camera_seconds": 0,
+        "prompt": "转写用户对会议压力的简短描述。"
+      }
+    },
+    {
+      "reply": "先把会议留在门外，喝完再回去。",
+      "mood": "supportive",
+      "end": true,
+      "drink_name": "会议退散水",
+      "speak": true,
+      "next_input": null
+    }
+  ],
+  "perceptions": [
+    {
+      "status": "ok",
+      "observation": "用户说连续会议很多，感到疲惫。",
+      "confidence": 0.96
+    }
+  ]
+}

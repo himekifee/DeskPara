@@ -1,5 +1,7 @@
 package ai.deskpara.waterbar
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.test.platform.app.InstrumentationRegistry
+import ai.deskpara.waterbar.contracts.PerceptionResultFactory
+import ai.deskpara.waterbar.contracts.TurnResponseFactory
+import ai.deskpara.waterbar.conversation.OfflineStoryCatalog
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -46,6 +51,25 @@ class StageUiTest {
         composeRule.onNodeWithTag("screen-start").assertIsDisplayed()
         check(composeRule.onAllNodesWithTag("stop").fetchSemanticsNodes().isEmpty())
         composeRule.runOnUiThread { assertSecure(false) }
+    }
+
+    @Test
+    fun packagedOfflineStoriesValidateOnDevice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val assets = context.assets
+        val catalog = OfflineStoryCatalog { path -> assets.open(path).bufferedReader().use { it.readText() } }
+        listOf("stress-meeting-water", "victory-heart-video", "quiet-no-speech").forEach { id ->
+            val story = catalog.load(id)
+            story.turns.map(TurnResponseFactory::parse).also { turns ->
+                check(turns.last().end && turns.last().drinkName != null) { id }
+            }
+            story.perceptions.forEach(PerceptionResultFactory::parse)
+        }
+        val requestedPermissions = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+        ).requestedPermissions.orEmpty()
+        check(Manifest.permission.INTERNET !in requestedPermissions)
     }
 
     private fun assertSecure(expected: Boolean) {

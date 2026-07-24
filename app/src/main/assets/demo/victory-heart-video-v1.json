@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "id": "victory-heart-video",
+  "turns": [
+    {
+      "reply": "今天有什么值得理直气壮地庆祝？",
+      "mood": "neutral",
+      "end": false,
+      "drink_name": null,
+      "speak": true,
+      "next_input": {
+        "mic_seconds": 8,
+        "camera": "off",
+        "camera_seconds": 0,
+        "prompt": "转写用户完成的事情。"
+      }
+    },
+    {
+      "reply": "行，让我看看你的胜利手势。",
+      "mood": "happy",
+      "end": false,
+      "drink_name": null,
+      "speak": true,
+      "next_input": {
+        "mic_seconds": 0,
+        "camera": "video",
+        "camera_seconds": 2,
+        "prompt": "判断人物是否做出比心手势。"
+      }
+    },
+    {
+      "reply": "确实有点东西，这杯你喝得理直气壮。",
+      "mood": "happy",
+      "end": true,
+      "drink_name": "小胜利回血水",
+      "speak": true,
+      "next_input": null
+    }
+  ],
+  "perceptions": [
+    {
+      "status": "ok",
+      "observation": "用户说刚修好一个拖了两天的问题。",
+      "confidence": 0.98
+    },
+    {
+      "status": "ok",
+      "observation": "画面中的人物做出了清晰的比心手势。",
+      "confidence": 0.99
+    }
+  ]
+}

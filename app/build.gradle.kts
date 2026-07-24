@@ -59,6 +59,8 @@ android {
         enable = true
     }
 
+    sourceSets.getByName("test").resources.directories.add("src/main/assets")
+
     testOptions {
         unitTests.all {
             it.useJUnitPlatform()

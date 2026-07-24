@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "stories": [
+    "stress-meeting-water",
+    "victory-heart-video",
+    "quiet-no-speech"
+  ],
+  "audio": [
+    "opening-placeholder.wav",
+    "fallback-placeholder.wav"
+  ]
+}

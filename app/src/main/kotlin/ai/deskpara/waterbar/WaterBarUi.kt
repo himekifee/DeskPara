@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.deskpara.waterbar.stage.CharacterStage
+import ai.deskpara.waterbar.conversation.RuntimeMode
 import kotlinx.coroutines.withTimeoutOrNull
 
 const val ADMIN_HOLD_MILLIS: Long = 2_000
@@ -129,6 +130,7 @@ private fun StageScreen(state: StageUiState, controller: StageController) {
             if (!state.active) {
                 Button(
                     onClick = controller::startFromScreen,
+                    enabled = state.startEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd).testTag("screen-start"),
                     shape = RoundedCornerShape(6.dp),
                 ) {

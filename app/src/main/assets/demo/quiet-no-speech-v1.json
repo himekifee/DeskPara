@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "quiet-no-speech",
+  "turns": [
+    {
+      "reply": "收到，我闭嘴，你休息。",
+      "mood": "quiet",
+      "end": true,
+      "drink_name": "安静回血水",
+      "speak": false,
+      "next_input": null
+    }
+  ],
+  "perceptions": []
+}

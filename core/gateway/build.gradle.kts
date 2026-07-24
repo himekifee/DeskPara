@@ -13,12 +13,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testFixtures { enable = true }
-    testOptions.unitTests.all { it.useJUnitPlatform() }
+    testOptions.unitTests {
+        isReturnDefaultValues = true
+        all { it.useJUnitPlatform() }
+    }
     lint {
         abortOnError = true
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
         warningsAsErrors = true
     }
+}
+
+configurations.matching { it.name.startsWith("debugUnitTest") }.configureEach {
+    exclude(group = "com.squareup.okhttp3", module = "okhttp-android")
 }
 
 dependencies {
@@ -35,6 +42,7 @@ dependencies {
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotlin.coroutines.test)
     testImplementation(libs.mock.web.server)
+    testImplementation(libs.okhttp.jvm)
     testImplementation(testFixtures(project(":core:contracts")))
     testRuntimeOnly(libs.junit.platform.launcher)
 

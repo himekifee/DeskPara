@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "canvas": { "width": 2856, "height": 1280, "fps": 12 },
+  "layers": [
+    {
+      "id": "background", "z": 0,
+      "origin": { "x": 0, "y": 0 }, "size": { "width": 2856, "height": 1280 }, "pivot": { "x": 1428, "y": 640 },
+      "default": "background/background__idle__000.png",
+      "sequences": { "idle": { "frames": ["background/background__idle__000.png"], "durations_ms": [1000], "loop": true } }
+    },
+    {
+      "id": "back_hair", "z": 10,
+      "origin": { "x": 728, "y": 100 }, "size": { "width": 1400, "height": 1050 }, "pivot": { "x": 700, "y": 525 },
+      "default": "back_hair/back_hair__idle__000.png",
+      "sequences": { "idle": { "frames": ["back_hair/back_hair__idle__000.png"], "durations_ms": [1000], "loop": true } }
+    },
+    {
+      "id": "face_base", "z": 20,
+      "origin": { "x": 928, "y": 180 }, "size": { "width": 1000, "height": 900 }, "pivot": { "x": 500, "y": 450 },
+      "default": "face_base/face_base__base__000.png",
+      "sequences": { "base": { "frames": ["face_base/face_base__base__000.png"], "durations_ms": [1000], "loop": true } }
+    },
+    {
+      "id": "eyes", "z": 30,
+      "origin": { "x": 1128, "y": 430 }, "size": { "width": 600, "height": 180 }, "pivot": { "x": 300, "y": 90 },
+      "default": "eyes/eyes__open__000.png",
+      "sequences": {
+        "open": { "frames": ["eyes/eyes__open__000.png"], "durations_ms": [1000], "loop": true },
+        "half": { "frames": ["eyes/eyes__half__000.png"], "durations_ms": [1000], "loop": true },
+        "closed": { "frames": ["eyes/eyes__closed__000.png"], "durations_ms": [1000], "loop": true },
+        "look_left": { "frames": ["eyes/eyes__look_left__000.png"], "durations_ms": [1000], "loop": true },
+        "look_right": { "frames": ["eyes/eyes__look_right__000.png"], "durations_ms": [1000], "loop": true },
+        "smile": { "frames": ["eyes/eyes__smile__000.png"], "durations_ms": [1000], "loop": true },
+        "wide": { "frames": ["eyes/eyes__wide__000.png"], "durations_ms": [1000], "loop": true },
+        "blink": { "frames": ["eyes/eyes__open__000.png", "eyes/eyes__half__000.png", "eyes/eyes__closed__000.png", "eyes/eyes__half__000.png", "eyes/eyes__open__000.png"], "durations_ms": [60, 50, 90, 50, 60], "loop": false }
+      }
+    },
+    {
+      "id": "brows", "z": 40,
+      "origin": { "x": 1128, "y": 350 }, "size": { "width": 600, "height": 110 }, "pivot": { "x": 300, "y": 55 },
+      "default": "brows/brows__neutral__000.png",
+      "sequences": {
+        "neutral": { "frames": ["brows/brows__neutral__000.png"], "durations_ms": [1000], "loop": true },
+        "soft": { "frames": ["brows/brows__soft__000.png"], "durations_ms": [1000], "loop": true },
+        "annoyed": { "frames": ["brows/brows__annoyed__000.png"], "durations_ms": [1000], "loop": true },
+        "worried": { "frames": ["brows/brows__worried__000.png"], "durations_ms": [1000], "loop": true },
+        "happy": { "frames": ["brows/brows__happy__000.png"], "durations_ms": [1000], "loop": true }
+      }
+    },
+    {
+      "id": "mouth", "z": 50,
+      "origin": { "x": 1278, "y": 720 }, "size": { "width": 300, "height": 160 }, "pivot": { "x": 150, "y": 80 },
+      "default": "mouth/mouth__closed__000.png",
+      "sequences": {
+        "closed": { "frames": ["mouth/mouth__closed__000.png"], "durations_ms": [1000], "loop": true },
+        "talk": { "frames": ["mouth/mouth__talk_a__000.png", "mouth/mouth__talk_b__000.png", "mouth/mouth__talk_o__000.png", "mouth/mouth__talk_b__000.png"], "durations_ms": [100, 80, 140, 95], "loop": true },
+        "smile": { "frames": ["mouth/mouth__smile__000.png"], "durations_ms": [1000], "loop": true },
+        "pout": { "frames": ["mouth/mouth__pout__000.png"], "durations_ms": [1000], "loop": true },
+        "sigh": { "frames": ["mouth/mouth__sigh__000.png"], "durations_ms": [1000], "loop": true },
+        "small": { "frames": ["mouth/mouth__small__000.png"], "durations_ms": [1000], "loop": true }
+      }
+    },
+    {
+      "id": "cheeks", "z": 60,
+      "origin": { "x": 1078, "y": 580 }, "size": { "width": 700, "height": 250 }, "pivot": { "x": 350, "y": 125 },
+      "default": "cheeks/cheeks__none__000.png",
+      "sequences": {
+        "none": { "frames": ["cheeks/cheeks__none__000.png"], "durations_ms": [1000], "loop": true },
+        "blush": { "frames": ["cheeks/cheeks__blush__000.png"], "durations_ms": [1000], "loop": true },
+        "stress": { "frames": ["cheeks/cheeks__stress__000.png"], "durations_ms": [1000], "loop": true }
+      }
+    },
+    {
+      "id": "front_hair", "z": 70,
+      "origin": { "x": 878, "y": 180 }, "size": { "width": 1100, "height": 330 }, "pivot": { "x": 550, "y": 165 },
+      "default": "front_hair/front_hair__idle__000.png",
+      "sequences": { "idle": { "frames": ["front_hair/front_hair__idle__000.png"], "durations_ms": [1000], "loop": true } }
+    },
+    {
+      "id": "effects", "z": 90,
+      "origin": { "x": 878, "y": 180 }, "size": { "width": 1100, "height": 500 }, "pivot": { "x": 550, "y": 250 },
+      "default": "effects/effects__none__000.png",
+      "sequences": {
+        "none": { "frames": ["effects/effects__none__000.png"], "durations_ms": [1000], "loop": true },
+        "sparkle": { "frames": ["effects/effects__sparkle__000.png"], "durations_ms": [1000], "loop": true },
+        "sweat": { "frames": ["effects/effects__sweat__000.png"], "durations_ms": [1000], "loop": true },
+        "breath": { "frames": ["effects/effects__breath__000.png", "effects/effects__breath__001.png", "effects/effects__breath__002.png", "effects/effects__breath__003.png"], "durations_ms": [250, 250, 250, 250], "loop": true }
+      }
+    }
+  ],
+  "recipes": {
+    "idle": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "open", "brows": "neutral", "mouth": "closed", "cheeks": "none", "front_hair": "idle", "effects": "none" } },
+    "orienting": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "look_left", "brows": "happy", "mouth": "small", "cheeks": "none", "front_hair": "idle", "effects": "none" } },
+    "listening": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "open", "brows": "soft", "mouth": "closed", "cheeks": "none", "front_hair": "idle", "effects": "none" } },
+    "thinking": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "look_right", "brows": "worried", "mouth": "small", "cheeks": "none", "front_hair": "idle", "effects": "sweat" } },
+    "camera_ready": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "wide", "brows": "neutral", "mouth": "small", "cheeks": "none", "front_hair": "idle", "effects": "none" } },
+    "speaking_neutral": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "open", "brows": "neutral", "mouth": "talk", "cheeks": "none", "front_hair": "idle", "effects": "none" } },
+    "speaking_grumpy": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "open", "brows": "annoyed", "mouth": "talk", "cheeks": "stress", "front_hair": "idle", "effects": "none" } },
+    "comfort": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "half", "brows": "soft", "mouth": "smile", "cheeks": "blush", "front_hair": "idle", "effects": "none" } },
+    "celebrate": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "smile", "brows": "happy", "mouth": "smile", "cheeks": "none", "front_hair": "idle", "effects": "sparkle" } },
+    "quiet": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "half", "brows": "soft", "mouth": "closed", "cheeks": "none", "front_hair": "idle", "effects": "breath" } },
+    "error": { "layers": { "background": "idle", "back_hair": "idle", "face_base": "base", "eyes": "wide", "brows": "worried", "mouth": "pout", "cheeks": "none", "front_hair": "idle", "effects": "sweat" } }
+  },
+  "static_fallback": "idle"
+}

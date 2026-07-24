@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "bounds": {
+    "eyes": { "x": 1128, "y": 430, "width": 600, "height": 180 },
+    "brows": { "x": 1128, "y": 350, "width": 600, "height": 110 },
+    "mouth": { "x": 1278, "y": 720, "width": 300, "height": 160 },
+    "cheeks": { "x": 1078, "y": 580, "width": 700, "height": 250 },
+    "effects": { "x": 878, "y": 180, "width": 1100, "height": 500 }
+  }
+}

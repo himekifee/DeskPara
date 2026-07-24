@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "assetTier": "placeholder",
+  "pairs": [
+    { "under": "face_base", "over": "front_hair", "x": 1428, "y": 420 },
+    { "under": "face_base", "over": "eyes", "x": 1428, "y": 520 },
+    { "under": "face_base", "over": "mouth", "x": 1428, "y": 800 }
+  ],
+  "maxDeltaE00": 12.0
+}

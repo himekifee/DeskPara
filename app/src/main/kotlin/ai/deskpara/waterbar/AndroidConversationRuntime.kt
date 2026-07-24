@@ -57,6 +57,9 @@ import ai.deskpara.waterbar.gateway.model.GatewaySchemas
 import ai.deskpara.waterbar.gateway.model.ModelGatewayConfig
 import ai.deskpara.waterbar.gateway.GatewayClientFactory
 import ai.deskpara.waterbar.gateway.tts.TtsGatewayConfig
+import ai.deskpara.waterbar.storage.DiagnosticOutcome
+import ai.deskpara.waterbar.storage.DiagnosticsRepository
+import ai.deskpara.waterbar.storage.StoredRuntimeMode
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -67,6 +70,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +85,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Singleton
 class AndroidConversationRuntime @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val diagnostics: DiagnosticsRepository,
 ) : ConversationRuntime, Closeable {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Default)
@@ -95,6 +100,9 @@ class AndroidConversationRuntime @Inject constructor(
         hotword = HotwordPort { audio.detections },
     )
     private val delegate = ConversationOrchestrator(scope, switching.ports)
+    private var diagnosticConfiguration = RuntimeConfiguration(RuntimeMode.OFFLINE)
+    private var diagnosticStartedAtMs = 0L
+    private var lastRecordedGeneration = -1L
     private val audioState = scope.launch {
         delegate.state.collect { state ->
             if (state is ConversationState.Idle && state.hotwordArmed && context.hasPermission(Manifest.permission.RECORD_AUDIO)) {
@@ -104,12 +112,36 @@ class AndroidConversationRuntime @Inject constructor(
             }
         }
     }
+    private val diagnosticState = scope.launch {
+        delegate.state.collect { state ->
+            if (state is ConversationState.ClosingCleanup && state.generation.value != lastRecordedGeneration) {
+                lastRecordedGeneration = state.generation.value
+                val failure = delegate.failure.value
+                diagnostics.recordSession(
+                    runtimeMode = StoredRuntimeMode.valueOf(diagnosticConfiguration.mode.name),
+                    endpointHost = if (diagnosticConfiguration.mode == RuntimeMode.LIVE) {
+                        runCatching { URI(diagnosticConfiguration.modelBaseUrl).host.orEmpty() }.getOrDefault("")
+                    } else {
+                        ""
+                    },
+                    stateCategory = "closing_cleanup",
+                    durationMs = (clock.nowMs() - diagnosticStartedAtMs).coerceAtLeast(0),
+                    outcome = failure.toDiagnosticOutcome(),
+                    fallbackDelta = if (failure == null) 0 else 1,
+                )
+            }
+        }
+    }
 
     override val state = delegate.state
     override val failure = delegate.failure
     override val trace = delegate.trace
 
-    override fun start(configuration: RuntimeConfiguration, trigger: SessionTrigger) = delegate.start(configuration, trigger)
+    override fun start(configuration: RuntimeConfiguration, trigger: SessionTrigger) {
+        diagnosticConfiguration = configuration.copy(credential = "", ttsCredential = "")
+        diagnosticStartedAtMs = clock.nowMs()
+        delegate.start(configuration, trigger)
+    }
     override fun setQuiet(enabled: Boolean) = delegate.setQuiet(enabled)
     override fun cancel() = delegate.cancel()
 
@@ -131,6 +163,7 @@ class AndroidConversationRuntime @Inject constructor(
 
     override fun close() {
         audioState.cancel()
+        diagnosticState.cancel()
         switching.close()
         audio.close()
         delegate.close()
@@ -154,6 +187,29 @@ class AndroidConversationRuntime @Inject constructor(
             LiveEnvironment(context, owner, scope, clock, audio, model, tts).ports
         }.getOrNull()
     }
+}
+
+private fun RuntimeFailure?.toDiagnosticOutcome(): DiagnosticOutcome = when (this) {
+    null -> DiagnosticOutcome.SUCCEEDED
+    RuntimeFailure.MODEL_TIMEOUT,
+    RuntimeFailure.PERCEPTION_TIMEOUT,
+    RuntimeFailure.TTS_TIMEOUT,
+    RuntimeFailure.CLEANUP_TIMEOUT,
+    -> DiagnosticOutcome.TIMEOUT
+    RuntimeFailure.CONFIGURATION_REQUIRED,
+    RuntimeFailure.LIVE_ADAPTER_UNAVAILABLE,
+    RuntimeFailure.PERMISSION_DENIED,
+    -> DiagnosticOutcome.UNAVAILABLE
+    RuntimeFailure.MODEL_INVALID_PAYLOAD,
+    RuntimeFailure.MODEL_FAILED,
+    RuntimeFailure.TTS_FAILED,
+    RuntimeFailure.CAPTURE_DENIED,
+    RuntimeFailure.CAPTURE_NO_INPUT,
+    RuntimeFailure.CAPTURE_FAILED,
+    RuntimeFailure.PERCEPTION_INVALID_PAYLOAD,
+    RuntimeFailure.PERCEPTION_FAILED,
+    RuntimeFailure.PREPARATION_FAILED,
+    -> DiagnosticOutcome.FALLBACK
 }
 
 private class SwitchingEnvironment(

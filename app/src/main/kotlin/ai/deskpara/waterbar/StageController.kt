@@ -7,8 +7,14 @@ import ai.deskpara.waterbar.conversation.RuntimeConfiguration
 import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.conversation.RuntimeMode
 import ai.deskpara.waterbar.domain.ConversationState
+import ai.deskpara.waterbar.storage.DiagnosticOutcome
+import ai.deskpara.waterbar.storage.DiagnosticsRepository
+import ai.deskpara.waterbar.storage.OperatorSettings
+import ai.deskpara.waterbar.storage.OperatorSettingsRepository
+import ai.deskpara.waterbar.storage.StoredRuntimeMode
 import ai.deskpara.waterbar.stage.AnimationRecipe
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 enum class PrivacyIndicator { IDLE, ORIENTING, LISTENING, CAMERA, PROCESSING, SPEAKING, CLEANUP, ERROR }
 
@@ -33,6 +40,9 @@ data class AdminUiState(
     val directionDevice: String = "",
     val resetConfirmation: Boolean = false,
     val calibrationConfirmed: Boolean = false,
+    val diagnosticSessions: Long = 0,
+    val diagnosticOutcome: DiagnosticOutcome = DiagnosticOutcome.NONE,
+    val diagnosticEndpointHost: String = "",
 )
 
 data class StageUiState(
@@ -53,10 +63,39 @@ data class StageUiState(
 @HiltViewModel
 class StageController @Inject constructor(
     private val conversation: ConversationRuntime,
+    private val settingsRepository: OperatorSettingsRepository,
+    private val diagnosticsRepository: DiagnosticsRepository,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(StageUiState())
     private var binding: Job? = null
     val uiState: StateFlow<StageUiState> = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                mutableState.update { state ->
+                    state.copy(
+                        quietMode = settings.quietMode,
+                        admin = state.admin.fromStored(settings),
+                    )
+                }
+                conversation.setQuiet(settings.quietMode)
+            }
+        }
+        viewModelScope.launch {
+            diagnosticsRepository.snapshot.collect { snapshot ->
+                mutableState.update { state ->
+                    state.copy(
+                        admin = state.admin.copy(
+                            diagnosticSessions = snapshot.aggregateSessionCount,
+                            diagnosticOutcome = snapshot.outcome,
+                            diagnosticEndpointHost = snapshot.endpointHost,
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     fun bind(scope: CoroutineScope) {
         if (binding?.isActive == true) return
@@ -118,6 +157,7 @@ class StageController @Inject constructor(
             it.copy(quietMode = enabled, recipe = recipe)
         }
         conversation.setQuiet(enabled)
+        persistSettings()
     }
 
     fun openAdmin() {
@@ -127,6 +167,7 @@ class StageController @Inject constructor(
     }
 
     fun closeAdmin() {
+        persistSettings()
         mutableState.update { it.copy(adminVisible = false, admin = it.admin.copy(credential = "", resetConfirmation = false)) }
     }
 
@@ -140,6 +181,10 @@ class StageController @Inject constructor(
 
     fun confirmReset() {
         mutableState.update { it.copy(admin = AdminUiState()) }
+        viewModelScope.launch {
+            settingsRepository.clearAll()
+            diagnosticsRepository.clear()
+        }
     }
 
     fun confirmCalibration() = updateAdmin { it.copy(calibrationConfirmed = true) }
@@ -235,6 +280,14 @@ class StageController @Inject constructor(
         }
     }
 
+    private fun persistSettings() {
+        val admin = uiState.value.admin
+        val quiet = uiState.value.quietMode
+        viewModelScope.launch {
+            runCatching { settingsRepository.save(admin.toStored(quiet)) }
+        }
+    }
+
     private fun StageUiState.active(
         recipe: AnimationRecipe,
         indicator: PrivacyIndicator,
@@ -251,6 +304,25 @@ class StageController @Inject constructor(
         waterName = waterName,
     )
 }
+
+private fun AdminUiState.toStored(quietMode: Boolean): OperatorSettings = OperatorSettings(
+    mode = StoredRuntimeMode.valueOf(mode.name),
+    modelBaseUrl = modelBaseUrl,
+    modelId = modelId,
+    ttsUrl = ttsUrl,
+    earDevice = earDevice,
+    directionDevice = directionDevice,
+    quietMode = quietMode,
+)
+
+private fun AdminUiState.fromStored(settings: OperatorSettings): AdminUiState = copy(
+    modelBaseUrl = settings.modelBaseUrl,
+    modelId = settings.modelId,
+    ttsUrl = settings.ttsUrl,
+    mode = RuntimeMode.valueOf(settings.mode.name),
+    earDevice = settings.earDevice,
+    directionDevice = settings.directionDevice,
+)
 
 private fun Mood.speakingRecipe(): AnimationRecipe = when (this) {
     Mood.NEUTRAL -> AnimationRecipe.SPEAKING_NEUTRAL

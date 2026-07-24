@@ -237,7 +237,10 @@ private fun AdminScreen(admin: AdminUiState, controller: StageController) {
                 }
                 AdminTextField("Ear device", admin.earDevice) { value -> controller.updateAdmin { it.copy(earDevice = value) } }
                 AdminTextField("Direction device", admin.directionDevice) { value -> controller.updateAdmin { it.copy(directionDevice = value) } }
-                Text("Build 0.1.0 | ${admin.mode.name}", color = Color(0xFFB9C3C0))
+                Text(
+                    "Build 0.1.0 | ${admin.mode.name} | Sessions ${admin.diagnosticSessions} | ${admin.diagnosticOutcome.name}",
+                    color = Color(0xFFB9C3C0),
+                )
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {},

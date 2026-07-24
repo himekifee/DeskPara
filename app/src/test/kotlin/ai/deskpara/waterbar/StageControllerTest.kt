@@ -11,6 +11,14 @@ import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.SessionGeneration
 import ai.deskpara.waterbar.domain.SessionTrigger
 import ai.deskpara.waterbar.domain.TurnOrdinal
+import ai.deskpara.waterbar.storage.DiagnosticDockState
+import ai.deskpara.waterbar.storage.DiagnosticOutcome
+import ai.deskpara.waterbar.storage.DiagnosticSnapshot
+import ai.deskpara.waterbar.storage.DiagnosticsRepository
+import ai.deskpara.waterbar.storage.OperatorSettings
+import ai.deskpara.waterbar.storage.OperatorSettingsRepository
+import ai.deskpara.waterbar.storage.StoredRuntimeMode
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +34,7 @@ import org.junit.jupiter.api.Test
 class StageControllerTest {
     @Test
     fun `screen start is visible active and stop clears all content`() {
-        val controller = StageController(FakeConversationRuntime())
+        val controller = controller()
         controller.startFromScreen()
         assertTrue(controller.uiState.value.active)
         assertTrue(controller.uiState.value.sensitive)
@@ -42,7 +50,7 @@ class StageControllerTest {
 
     @Test
     fun `admin cannot open over capture and credential is destroyed on every exit`() {
-        val controller = StageController(FakeConversationRuntime())
+        val controller = controller()
         controller.startFromScreen()
         controller.openAdmin()
         assertFalse(controller.uiState.value.adminVisible)
@@ -63,7 +71,7 @@ class StageControllerTest {
 
     @Test
     fun `reset requires a separate confirmation`() {
-        val controller = StageController(FakeConversationRuntime())
+        val controller = controller()
         controller.openAdmin()
         controller.updateAdmin { it.copy(modelId = "changed") }
         controller.requestReset()
@@ -78,7 +86,7 @@ class StageControllerTest {
 
     @Test
     fun `quiet mode is immediate and stable across stop`() {
-        val controller = StageController(FakeConversationRuntime())
+        val controller = controller()
         controller.startFromScreen()
         controller.setQuiet(true)
         assertEquals(AnimationRecipe.QUIET, controller.uiState.value.recipe)
@@ -94,7 +102,7 @@ class StageControllerTest {
     @Test
     fun `start stays disabled through cooldown and rearms only at idle`() = runTest {
         val runtime = FakeConversationRuntime()
-        val controller = StageController(runtime)
+        val controller = controller(runtime)
         controller.bind(backgroundScope)
         val generation = SessionGeneration(2)
         val token = EffectToken(generation, TurnOrdinal(1), EffectId(9))
@@ -107,6 +115,9 @@ class StageControllerTest {
         runCurrent()
         assertTrue(controller.uiState.value.startEnabled)
     }
+
+    private fun controller(runtime: FakeConversationRuntime = FakeConversationRuntime()): StageController =
+        StageController(runtime, FakeSettingsRepository(), FakeDiagnosticsRepository())
 }
 
 private class FakeConversationRuntime : ConversationRuntime {
@@ -122,4 +133,37 @@ private class FakeConversationRuntime : ConversationRuntime {
     override fun cancel() = Unit
 
     override fun lifecycleStopped() = Unit
+}
+
+private class FakeSettingsRepository : OperatorSettingsRepository {
+    private val mutableSettings = MutableStateFlow(OperatorSettings())
+    override val settings: Flow<OperatorSettings> = mutableSettings
+
+    override suspend fun save(settings: OperatorSettings) {
+        mutableSettings.value = settings
+    }
+
+    override suspend fun clearAll() {
+        mutableSettings.value = OperatorSettings()
+    }
+}
+
+private class FakeDiagnosticsRepository : DiagnosticsRepository {
+    private val mutableSnapshot = MutableStateFlow(DiagnosticSnapshot())
+    override val snapshot: Flow<DiagnosticSnapshot> = mutableSnapshot
+
+    override suspend fun recordSession(
+        runtimeMode: StoredRuntimeMode,
+        endpointHost: String,
+        stateCategory: String,
+        durationMs: Long,
+        outcome: DiagnosticOutcome,
+        fallbackDelta: Long,
+        earState: DiagnosticDockState,
+        directionState: DiagnosticDockState,
+    ) = Unit
+
+    override suspend fun clear() {
+        mutableSnapshot.value = DiagnosticSnapshot()
+    }
 }

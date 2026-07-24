@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "classification": "licensed-consented-synthetic-non-user",
+  "containsUserContent": false,
+  "containsProviderContent": false,
+  "license": {
+    "spdx": "CC0-1.0",
+    "file": "LICENSE.txt"
+  },
+  "fixtures": [
+    {
+      "path": "synthetic-silence.wav",
+      "mediaType": "audio/wav",
+      "spdx": "CC0-1.0",
+      "sha256": "bb1b410d1cf874d7af263f51fc630cf5863163f07ff2a65437ace7fd7d853be2",
+      "bytes": 4078,
+      "generation": "ffmpeg anullsrc 16000 Hz mono 0.125 s PCM16-LE"
+    },
+    {
+      "path": "synthetic-image.jpg",
+      "mediaType": "image/jpeg",
+      "spdx": "CC0-1.0",
+      "sha256": "57be55747074616a689e51f17e60f1a5059b7717b85e5c9dfa9272c7c6ed6899",
+      "bytes": 288,
+      "generation": "ImageMagick solid #228833 16x16 strip quality 85"
+    },
+    {
+      "path": "synthetic-video.mp4",
+      "mediaType": "video/mp4",
+      "spdx": "CC0-1.0",
+      "sha256": "44969d0996cabe59e3139bd5482cf2798bfd0b2dd64c6e6c3fa2fe10e079cf58",
+      "bytes": 1629,
+      "generation": "ffmpeg solid #228833 16x16 24 fps 0.5 s silent AVC baseline 32 kbps"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "canonicalModelBase": "https://llm.whitemirrors.ai/v1",
+  "derivedModelUrl": "https://llm.whitemirrors.ai/v1/chat/completions",
+  "configuredDefaultTtsUrl": "https://deskpara.whitemirrors.ai/api/v1/tts",
+  "serialization": "UTF-8 compact JSON with declaration order; no BOM or trailing newline",
+  "provisionalSchemaSnapshot": {
+    "turnResponsePath": "provisional-schema-snapshot/turn-response-v1.schema.json",
+    "turnResponseSha256": "8201d7b03de3d252bd9e74b6c25bb9c94d689e1817a7f7059b99c5034186291d",
+    "perceptionResultPath": "provisional-schema-snapshot/perception-result-v1.schema.json",
+    "perceptionResultSha256": "2d86d38664e5c516b0a9af88862525fd8da979cc76768c6a3f745cf97774754d",
+    "turnResponseCanonicalPath": "turn-response-v1.schema.json",
+    "perceptionResultCanonicalPath": "perception-result-v1.schema.json",
+    "semanticHashAlgorithm": "SHA-256 over compact sorted JSON after removing annotation-only $id, title, description, $comment, examples, and default fields",
+    "mismatchPolicy": "block; reconcile snapshots, regenerate vectors, rerun QA, and reseal evidence"
+  },
+  "vectors": [
+    {
+      "kind": "main",
+      "path": "fixtures/requests/main-request.json",
+      "sha256": "62fd552fe8495bbed82e0a21e6d967c7d21e4704be406ce9553caf44d83d2e12",
+      "bytes": 3113
+    },
+    {
+      "kind": "perception_audio",
+      "path": "fixtures/requests/perception-audio-request.json",
+      "sha256": "f0b9af5bc76dce98366e8fea9b33a417b4bc95bc5a2403c6267da54d3c7c7cdb",
+      "bytes": 6265
+    },
+    {
+      "kind": "perception_image",
+      "path": "fixtures/requests/perception-image-request.json",
+      "sha256": "d8707e818df594ff55c4a4de1472d32930dca1831497c4e1d5b8e7a1694e78fc",
+      "bytes": 1227
+    },
+    {
+      "kind": "perception_video",
+      "path": "fixtures/requests/perception-video-request.json",
+      "sha256": "cbabe16852dffc20c93700852c529d7ab35045944d9ca732600e301eac567984",
+      "bytes": 2999
+    },
+    {
+      "kind": "perception_audio_video",
+      "path": "fixtures/requests/perception-audio-video-request.json",
+      "sha256": "f1e24d4e0ad020dda9cefb092fff8c52e86cbeb581001ed63ef0e8137abbf395",
+      "bytes": 8503
+    },
+    {
+      "kind": "tts",
+      "path": "fixtures/requests/tts-request.json",
+      "sha256": "eb57cdd91ef89467949eacba3180895a487af3f9a12b446882a27503f6f50d47",
+      "bytes": 39
+    }
+  ]
+}

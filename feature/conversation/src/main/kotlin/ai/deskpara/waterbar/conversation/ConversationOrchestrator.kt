@@ -4,6 +4,7 @@ import ai.deskpara.waterbar.contracts.ContractViolationException
 import ai.deskpara.waterbar.contracts.PerceptionResultFactory
 import ai.deskpara.waterbar.contracts.TurnResponseFactory
 import ai.deskpara.waterbar.domain.CaptureFailureReason
+import ai.deskpara.waterbar.domain.CloseReason
 import ai.deskpara.waterbar.domain.ConversationEffect
 import ai.deskpara.waterbar.domain.ConversationEvent
 import ai.deskpara.waterbar.domain.ConversationReducer
@@ -47,6 +48,8 @@ interface ConversationRuntime {
 
     fun lifecycleStopped()
 
+    fun retryCleanup() = Unit
+
     fun audioPermissionChanged(granted: Boolean) = Unit
 }
 
@@ -54,9 +57,12 @@ class ConversationOrchestrator(
     private val scope: CoroutineScope,
     private val environment: ConversationEnvironment,
     initialQuietMode: Boolean = false,
+    initialRecoveryResourceKinds: Set<String> = emptySet(),
 ) : ConversationRuntime, Closeable {
     private val events = Channel<ConversationEvent>(Channel.UNLIMITED)
-    private val mutableState = MutableStateFlow<ConversationState>(ConversationState.Idle(quietMode = initialQuietMode))
+    private val mutableState = MutableStateFlow<ConversationState>(
+        ConversationState.Idle(quietMode = initialQuietMode, hotwordArmed = initialRecoveryResourceKinds.isEmpty()),
+    )
     private val mutableFailure = MutableStateFlow<RuntimeFailure?>(null)
     private val mutableTrace = MutableStateFlow<List<TraceEntry>>(emptyList())
     private var configuration = RuntimeConfiguration(RuntimeMode.OFFLINE)
@@ -75,6 +81,9 @@ class ConversationOrchestrator(
                 environment.hotword.detections().collect { nowMs -> events.send(ConversationEvent.HotwordDetected(nowMs)) }
             }
             for (event in events) process(event)
+        }
+        if (initialRecoveryResourceKinds.isNotEmpty()) {
+            dispatch(ConversationEvent.StartupRecoveryRequired(initialRecoveryResourceKinds))
         }
     }
 
@@ -99,6 +108,8 @@ class ConversationOrchestrator(
     override fun cancel() = dispatch(ConversationEvent.UserCancelled)
 
     override fun lifecycleStopped() = dispatch(ConversationEvent.LifecycleStopped)
+
+    override fun retryCleanup() = dispatch(ConversationEvent.RecoveryRequested)
 
     fun inject(event: ConversationEvent) = dispatch(event)
 
@@ -283,10 +294,15 @@ class ConversationOrchestrator(
     private suspend fun cleanup(effect: ConversationEffect.CleanupSession) {
         configuration = configuration.copy(credential = "")
         when (val result = environment.cleanup.cleanup(effect.token, effect.reason)) {
-            CleanupResult.Succeeded -> terminal(
-                effect.token,
-                ConversationEvent.CleanupSucceeded(effect.token, environment.clock.nowMs()),
-            )
+            CleanupResult.Succeeded -> {
+                if (effect.reason == CloseReason.CLEANUP_RECOVERY) {
+                    mutableFailure.value = null
+                }
+                terminal(
+                    effect.token,
+                    ConversationEvent.CleanupSucceeded(effect.token, environment.clock.nowMs()),
+                )
+            }
             is CleanupResult.TimedOut -> {
                 fail(RuntimeFailure.CLEANUP_TIMEOUT)
                 terminal(effect.token, ConversationEvent.CleanupFailedTimeout(effect.token, result.remainingResourceKinds))
@@ -345,6 +361,7 @@ private fun ConversationEvent.label(): String = when (this) {
     is ConversationEvent.SessionTimedOut -> "SessionTimedOut@${token.label()}"
     is ConversationEvent.CleanupSucceeded -> "CleanupSucceeded@${token.label()}"
     is ConversationEvent.CleanupFailedTimeout -> "CleanupFailedTimeout@${token.label()}"
+    is ConversationEvent.StartupRecoveryRequired -> "StartupRecoveryRequired"
     is ConversationEvent.CooldownElapsed -> "CooldownElapsed@${token.label()}"
     is ConversationEvent.HotwordDetected -> "HotwordDetected"
     is ConversationEvent.ScreenStartRequested -> "ScreenStartRequested"
@@ -352,6 +369,7 @@ private fun ConversationEvent.label(): String = when (this) {
     is ConversationEvent.DockFailed -> "DockFailed:${reason.name}"
     ConversationEvent.UserCancelled -> "UserCancelled"
     ConversationEvent.LifecycleStopped -> "LifecycleStopped"
+    ConversationEvent.RecoveryRequested -> "RecoveryRequested"
     ConversationEvent.PresenceDetected -> "PresenceDetected"
 }
 

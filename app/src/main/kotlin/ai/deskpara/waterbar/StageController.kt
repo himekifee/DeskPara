@@ -43,6 +43,7 @@ data class AdminUiState(
     val diagnosticSessions: Long = 0,
     val diagnosticOutcome: DiagnosticOutcome = DiagnosticOutcome.NONE,
     val diagnosticEndpointHost: String = "",
+    val recoveryRequired: Boolean = false,
 )
 
 data class StageUiState(
@@ -189,6 +190,13 @@ class StageController @Inject constructor(
 
     fun confirmCalibration() = updateAdmin { it.copy(calibrationConfirmed = true) }
 
+    fun retryCleanup() {
+        val state = mutableState.value
+        if (!state.adminVisible || !state.admin.recoveryRequired) return
+        mutableState.update { it.copy(adminVisible = false) }
+        conversation.retryCleanup()
+    }
+
     fun onBackgrounded() {
         mutableState.update {
             it.copy(
@@ -221,6 +229,7 @@ class StageController @Inject constructor(
                     indicator = if (failure == null) PrivacyIndicator.IDLE else PrivacyIndicator.ERROR,
                     subtitle = failure?.displayText(),
                     waterName = null,
+                    admin = ui.admin.copy(recoveryRequired = false),
                 )
                 is ConversationState.Starting -> ui.active(
                     recipe = AnimationRecipe.ORIENTING,
@@ -275,6 +284,7 @@ class StageController @Inject constructor(
                     indicator = PrivacyIndicator.ERROR,
                     subtitle = failure?.displayText() ?: "Recovery required",
                     waterName = null,
+                    admin = ui.admin.copy(recoveryRequired = true),
                 )
             }
         }

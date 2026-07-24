@@ -30,6 +30,17 @@ object ConversationReducer {
     private fun reduceIdle(state: ConversationState.Idle, event: ConversationEvent): Transition = when (event) {
         is ConversationEvent.HotwordDetected -> start(state, event.nowMs, SessionTrigger.HOTWORD)
         is ConversationEvent.ScreenStartRequested -> start(state, event.nowMs, SessionTrigger.SCREEN)
+        is ConversationEvent.StartupRecoveryRequired -> if (event.remainingResourceKinds.isEmpty()) {
+            Transition(state.copy(hotwordArmed = true))
+        } else {
+            Transition(
+                ConversationState.ErrorRecovery(
+                    generation = state.generation,
+                    remainingResourceKinds = event.remainingResourceKinds,
+                    quietMode = state.quietMode,
+                ),
+            )
+        }
         else -> unchanged(state)
     }
 
@@ -221,7 +232,14 @@ object ConversationReducer {
             unchanged(state)
         }
         is ConversationEvent.CleanupFailedTimeout -> if (event.token == state.cleanupToken) {
-            Transition(ConversationState.ErrorRecovery(state.generation, event.remainingResourceKinds, state.quietMode))
+            Transition(
+                ConversationState.ErrorRecovery(
+                    state.generation,
+                    event.remainingResourceKinds,
+                    state.quietMode,
+                    nextEffectId = state.cleanupToken.effectId.value + 1,
+                ),
+            )
         } else {
             unchanged(state)
         }
@@ -237,7 +255,21 @@ object ConversationReducer {
         else -> unchanged(state)
     }
 
-    private fun reduceRecovery(state: ConversationState.ErrorRecovery, event: ConversationEvent): Transition = unchanged(state)
+    private fun reduceRecovery(state: ConversationState.ErrorRecovery, event: ConversationEvent): Transition = when (event) {
+        ConversationEvent.RecoveryRequested -> {
+            val token = EffectToken(state.generation, TurnOrdinal(0), EffectId(state.nextEffectId))
+            Transition(
+                ConversationState.ClosingCleanup(
+                    state.generation,
+                    CloseReason.CLEANUP_RECOVERY,
+                    token,
+                    state.quietMode,
+                ),
+                listOf(ConversationEffect.CleanupSession(token, CloseReason.CLEANUP_RECOVERY)),
+            )
+        }
+        else -> unchanged(state)
+    }
 
     private fun quietModeChanged(state: ConversationState, enabled: Boolean): Transition = when (state) {
         is ConversationState.Idle -> Transition(state.copy(quietMode = enabled))
@@ -374,7 +406,11 @@ object ConversationInvariants {
                 require(state.cleanupToken.generation == state.generation)
             }
             is ConversationState.Cooldown -> require(state.cooldownToken.generation == state.generation)
-            is ConversationState.ErrorRecovery, is ConversationState.Idle -> Unit
+            is ConversationState.ErrorRecovery -> {
+                require(state.remainingResourceKinds.isNotEmpty())
+                require(state.nextEffectId > 0)
+            }
+            is ConversationState.Idle -> Unit
         }
     }
 }

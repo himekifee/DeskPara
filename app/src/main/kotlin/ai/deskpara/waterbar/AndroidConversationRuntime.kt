@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.lifecycle.LifecycleOwner
 import ai.deskpara.waterbar.conversation.CleanupLane
+import ai.deskpara.waterbar.conversation.CleanupPort
 import ai.deskpara.waterbar.conversation.CleanupResult
 import ai.deskpara.waterbar.conversation.ConversationEnvironment
 import ai.deskpara.waterbar.conversation.ConversationOrchestrator
@@ -23,10 +24,12 @@ import ai.deskpara.waterbar.conversation.OfflineStoryEnvironment
 import ai.deskpara.waterbar.conversation.PermissionPort
 import ai.deskpara.waterbar.conversation.PlaybackPort
 import ai.deskpara.waterbar.conversation.PortResult
+import ai.deskpara.waterbar.conversation.ProcessDeathOrphanSweeper
 import ai.deskpara.waterbar.conversation.RealTimeTimerPort
 import ai.deskpara.waterbar.conversation.RuntimeConfiguration
 import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.conversation.RuntimeMode
+import ai.deskpara.waterbar.conversation.OrphanRecoveryCleanupPort
 import ai.deskpara.waterbar.conversation.SessionPreparationPort
 import ai.deskpara.waterbar.conversation.audio.AndroidAudioRuntime
 import ai.deskpara.waterbar.conversation.audio.SingleOwnerAudio
@@ -90,6 +93,9 @@ class AndroidConversationRuntime @Inject constructor(
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Default)
     private val clock = MonotonicClock(SystemClock::elapsedRealtime)
+    private val mutableMediaRoot = File(context.noBackupFilesDir, "session-media")
+    private val orphanSweeper = ProcessDeathOrphanSweeper(mutableMediaRoot)
+    private val startupRecoveryResourceKinds = orphanSweeper.sweep()
     private val audio = AndroidAudioRuntime.create(context.assets, scope)
     private val lifecycleOwner = AtomicReference<LifecycleOwner?>(null)
     private val offline = OfflineStoryEnvironment(context.assets, HotwordPort { audio.detections }).ports
@@ -98,8 +104,13 @@ class AndroidConversationRuntime @Inject constructor(
         liveFactory = { configuration -> createLiveEnvironment(configuration) },
         clock = clock,
         hotword = HotwordPort { audio.detections },
+        recoveryCleanup = OrphanRecoveryCleanupPort(orphanSweeper, clock::nowMs),
     )
-    private val delegate = ConversationOrchestrator(scope, switching.ports)
+    private val delegate = ConversationOrchestrator(
+        scope,
+        switching.ports,
+        initialRecoveryResourceKinds = startupRecoveryResourceKinds,
+    )
     private var diagnosticConfiguration = RuntimeConfiguration(RuntimeMode.OFFLINE)
     private var diagnosticStartedAtMs = 0L
     private var lastRecordedGeneration = -1L
@@ -144,6 +155,7 @@ class AndroidConversationRuntime @Inject constructor(
     }
     override fun setQuiet(enabled: Boolean) = delegate.setQuiet(enabled)
     override fun cancel() = delegate.cancel()
+    override fun retryCleanup() = delegate.retryCleanup()
 
     override fun lifecycleStopped() {
         scope.launch { audio.disarmHotword() }
@@ -217,6 +229,7 @@ private class SwitchingEnvironment(
     private val liveFactory: (RuntimeConfiguration) -> ConversationEnvironment?,
     clock: MonotonicClock,
     hotword: HotwordPort,
+    recoveryCleanup: CleanupPort,
 ) : Closeable {
     private val active = AtomicReference(offline)
     val ports = ConversationEnvironment(
@@ -247,6 +260,16 @@ private class SwitchingEnvironment(
             active.get().capture.capture(token, request)
         },
         cleanup = ai.deskpara.waterbar.conversation.CleanupPort { token, reason ->
+            if (reason == CloseReason.CLEANUP_RECOVERY) {
+                val selected = active.get()
+                val result = if (selected === offline) {
+                    recoveryCleanup.cleanup(token, reason)
+                } else {
+                    selected.cleanup.cleanup(token, reason)
+                }
+                if (result is CleanupResult.Succeeded) active.compareAndSet(selected, offline)
+                return@CleanupPort result
+            }
             val selected = active.get()
             selected.cleanup.cleanup(token, reason).also { result ->
                 if (result is CleanupResult.Succeeded) active.compareAndSet(selected, offline)
@@ -366,7 +389,10 @@ private class AndroidCleanupResources(
         addAll(CleanupLane.entries.map(CleanupLane::resourceKind))
     }
 
-    override suspend fun invalidate(token: EffectToken, reason: CloseReason) = Unit
+    override suspend fun invalidate(token: EffectToken, reason: CloseReason) {
+        registry.invalidate()
+        ttsStore.invalidate()
+    }
 
     override suspend fun stop(lane: CleanupLane) {
         when (lane) {
@@ -406,6 +432,8 @@ private class AndroidCleanupResources(
     override suspend fun remainingResourceKinds(): Set<String> = active.toSet()
 
     override fun close() {
+        registry.invalidate()
+        ttsStore.invalidate()
         player.stop()
         direction.close()
         ears.close()

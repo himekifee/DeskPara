@@ -24,6 +24,31 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationOrchestratorTest {
     @Test
+    fun `startup recovery stays disarmed and retries through cleanup before cooldown`() = runTest {
+        val fakes = FaultCapableFakeEnvironment()
+        val runtime = ConversationOrchestrator(
+            this,
+            fakes.ports,
+            initialRecoveryResourceKinds = setOf("session_media"),
+        )
+        runCurrent()
+
+        assertInstanceOf(ConversationState.ErrorRecovery::class.java, runtime.state.value)
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        runCurrent()
+        assertInstanceOf(ConversationState.ErrorRecovery::class.java, runtime.state.value)
+
+        runtime.retryCleanup()
+        advanceUntilIdle()
+
+        val idle = assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+        assertTrue(idle.hotwordArmed)
+        assertEquals(1, fakes.cleanup.cleanups)
+        assertTrue(runtime.trace.value.any { it.event == "RecoveryRequested" })
+        runtime.close()
+    }
+
+    @Test
     fun `offline stories complete three times with stable golden traces`() = runTest {
         scenarios.forEach { scenario ->
             val traces = List(3) {

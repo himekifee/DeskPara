@@ -136,6 +136,45 @@ class ConversationReducerFailureTest {
     }
 
     @Test
+    fun `startup and failed retries stay in recovery until cleanup succeeds then cools down`() {
+        var state: ConversationState = ConversationState.Idle(hotwordArmed = false)
+        state = ConversationReducer.reduce(
+            state,
+            ConversationEvent.StartupRecoveryRequired(setOf("session_media")),
+        ).state
+        val recovery = state as ConversationState.ErrorRecovery
+        assertEquals(setOf("session_media"), recovery.remainingResourceKinds)
+
+        var transition = ConversationReducer.reduce(recovery, ConversationEvent.RecoveryRequested)
+        var cleanup = transition.state as ConversationState.ClosingCleanup
+        assertEquals(CloseReason.CLEANUP_RECOVERY, cleanup.reason)
+        assertEquals(
+            listOf(ConversationEffect.CleanupSession(cleanup.cleanupToken, CloseReason.CLEANUP_RECOVERY)),
+            transition.effects,
+        )
+
+        state = ConversationReducer.reduce(
+            cleanup,
+            ConversationEvent.CleanupFailedTimeout(cleanup.cleanupToken, setOf("session_media")),
+        ).state
+        val failedAgain = state as ConversationState.ErrorRecovery
+        assertTrue(failedAgain.nextEffectId > cleanup.cleanupToken.effectId.value)
+        assertEquals(failedAgain, ConversationReducer.reduce(failedAgain, ConversationEvent.ScreenStartRequested(50)).state)
+
+        transition = ConversationReducer.reduce(failedAgain, ConversationEvent.RecoveryRequested)
+        cleanup = transition.state as ConversationState.ClosingCleanup
+        val cooldown = ConversationReducer.reduce(
+            cleanup,
+            ConversationEvent.CleanupSucceeded(cleanup.cleanupToken, 100),
+        ).state as ConversationState.Cooldown
+        val idle = ConversationReducer.reduce(
+            cooldown,
+            ConversationEvent.CooldownElapsed(cooldown.cooldownToken, cooldown.untilMs),
+        ).state as ConversationState.Idle
+        assertTrue(idle.hotwordArmed)
+    }
+
+    @Test
     fun `hotword presence and dock faults never disturb an active conversation`() {
         val requesting = requestFirstTurn()
         val events = listOf(

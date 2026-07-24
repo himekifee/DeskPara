@@ -242,6 +242,15 @@ private fun AdminScreen(admin: AdminUiState, controller: StageController) {
                     color = Color(0xFFB9C3C0),
                 )
                 Spacer(Modifier.weight(1f))
+                if (admin.recoveryRequired) {
+                    Button(
+                        onClick = controller::retryCleanup,
+                        colors = ButtonDefaults.buttonColors(containerColor = Coral),
+                        modifier = Modifier.testTag("retry-cleanup"),
+                    ) {
+                        Text("Retry cleanup")
+                    }
+                }
                 Button(
                     onClick = {},
                     modifier = Modifier.holdAction(ADMIN_HOLD_MILLIS, controller::confirmCalibration),

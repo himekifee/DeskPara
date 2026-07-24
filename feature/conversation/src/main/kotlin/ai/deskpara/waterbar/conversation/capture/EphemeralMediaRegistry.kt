@@ -3,14 +3,30 @@ package ai.deskpara.waterbar.conversation.capture
 import ai.deskpara.waterbar.domain.MediaReference
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 class EphemeralMediaRegistry {
     private val files = ConcurrentHashMap.newKeySet<File>()
+    private val valid = AtomicBoolean(true)
 
     fun register(file: File): File {
         require(file.isFile)
+        if (!valid.get()) {
+            files += file
+            delete(file)
+            error("session media registry is invalidated")
+        }
         files += file
+        if (!valid.get()) {
+            delete(file)
+            error("session media registry is invalidated")
+        }
         return file
+    }
+
+    fun invalidate() {
+        valid.set(false)
+        cleanup()
     }
 
     fun consume(reference: MediaReference): Boolean = delete(File(reference.opaquePath))

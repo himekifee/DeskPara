@@ -189,6 +189,7 @@ sealed interface ConversationState {
         override val generation: SessionGeneration,
         val remainingResourceKinds: Set<String>,
         val quietMode: Boolean,
+        val nextEffectId: Long = 1,
     ) : ConversationState
 }
 
@@ -209,6 +210,8 @@ sealed interface ConversationEvent {
     data class CooldownElapsed(val token: EffectToken, val nowMs: Long) : ConversationEvent
     data class CleanupSucceeded(val token: EffectToken, val nowMs: Long) : ConversationEvent
     data class CleanupFailedTimeout(val token: EffectToken, val remainingResourceKinds: Set<String>) : ConversationEvent
+    data class StartupRecoveryRequired(val remainingResourceKinds: Set<String>) : ConversationEvent
+    data object RecoveryRequested : ConversationEvent
     data class QuietModeChanged(val enabled: Boolean) : ConversationEvent
     data object UserCancelled : ConversationEvent
     data object LifecycleStopped : ConversationEvent

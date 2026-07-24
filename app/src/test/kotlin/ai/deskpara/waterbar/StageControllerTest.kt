@@ -116,11 +116,33 @@ class StageControllerTest {
         assertTrue(controller.uiState.value.startEnabled)
     }
 
+    @Test
+    fun `cleanup recovery can only be retried from the admin surface`() = runTest {
+        val runtime = FakeConversationRuntime()
+        val controller = controller(runtime)
+        controller.bind(backgroundScope)
+        runtime.mutableState.value = ConversationState.ErrorRecovery(
+            SessionGeneration(4),
+            setOf("session_media"),
+            quietMode = false,
+        )
+        runCurrent()
+
+        assertFalse(controller.uiState.value.startEnabled)
+        controller.openAdmin()
+        assertTrue(controller.uiState.value.admin.recoveryRequired)
+        controller.retryCleanup()
+
+        assertEquals(1, runtime.retryCount)
+        assertFalse(controller.uiState.value.adminVisible)
+    }
+
     private fun controller(runtime: FakeConversationRuntime = FakeConversationRuntime()): StageController =
         StageController(runtime, FakeSettingsRepository(), FakeDiagnosticsRepository())
 }
 
 private class FakeConversationRuntime : ConversationRuntime {
+    var retryCount = 0
     val mutableState = MutableStateFlow<ConversationState>(ConversationState.Idle())
     override val state: StateFlow<ConversationState> = mutableState
     override val failure: StateFlow<RuntimeFailure?> = MutableStateFlow(null)
@@ -133,6 +155,10 @@ private class FakeConversationRuntime : ConversationRuntime {
     override fun cancel() = Unit
 
     override fun lifecycleStopped() = Unit
+
+    override fun retryCleanup() {
+        retryCount += 1
+    }
 }
 
 private class FakeSettingsRepository : OperatorSettingsRepository {

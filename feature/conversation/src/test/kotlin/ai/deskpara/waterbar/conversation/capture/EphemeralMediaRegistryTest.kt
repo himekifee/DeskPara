@@ -7,12 +7,25 @@ import kotlin.io.path.createFile
 import kotlin.io.path.exists
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 class EphemeralMediaRegistryTest {
     @TempDir lateinit var directory: Path
+
+    @Test
+    fun `late registration after invalidation fails closed and deletes the file`() {
+        val registry = EphemeralMediaRegistry()
+        registry.invalidate()
+        val late = directory.resolve("late.wav").createFile().toFile()
+
+        assertThrows(IllegalStateException::class.java) { registry.register(late) }
+
+        assertFalse(late.exists())
+        assertEquals(0, registry.retainedCount())
+    }
 
     @Test
     fun consumesOnlyRegisteredMediaAndCleanupIsIdempotent() {

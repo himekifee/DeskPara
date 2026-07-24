@@ -15,10 +15,14 @@ if [[ ! -f "$apk" || "$(basename "$apk")" != *-unsigned.apk ]]; then
     exit 1
 fi
 
-readonly sha="$(sha256sum "$apk" | awk '{print $1}')"
-readonly size="$(stat -c %s "$apk")"
-readonly commit="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-readonly tree="$(git -C "$ROOT_DIR" rev-parse 'HEAD^{tree}')"
+sha="$(sha256sum "$apk" | awk '{print $1}')"
+readonly sha
+size="$(stat -c %s "$apk")"
+readonly size
+commit="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+readonly commit
+tree="$(git -C "$ROOT_DIR" rev-parse 'HEAD^{tree}')"
+readonly tree
 ((size <= 130 * 1024 * 1024)) || {
     printf 'UNSIGNED_RELEASE=FAIL reason=apk_size_limit bytes=%s\n' "$size" >&2
     exit 1

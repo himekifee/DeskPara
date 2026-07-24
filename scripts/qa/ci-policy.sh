@@ -26,6 +26,9 @@ for required in \
     'lintDebug' \
     'assembleDebug' \
     'assembleRelease' \
+    'testDependencyPolicy' \
+    'licenseCheck' \
+    'generateSbom' \
     'pixel2Api34DebugAndroidTest'; do
     rg -Fq "$required" "$workflow" || {
         printf 'CI_POLICY=FAIL reason=required_gate_missing gate=%s\n' "$required" >&2

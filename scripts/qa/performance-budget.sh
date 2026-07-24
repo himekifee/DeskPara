@@ -7,8 +7,10 @@ readonly stage_assets="$ROOT_DIR/feature/stage/src/main/assets"
 readonly app_assets="$ROOT_DIR/app/src/main/assets"
 readonly release_apk="$ROOT_DIR/app/build/outputs/apk/release/app-release-unsigned.apk"
 
-readonly stage_bytes="$(du -sb "$stage_assets" | awk '{print $1}')"
-readonly app_asset_bytes="$(du -sb "$app_assets" | awk '{print $1}')"
+stage_bytes="$(du -sb "$stage_assets" | awk '{print $1}')"
+readonly stage_bytes
+app_asset_bytes="$(du -sb "$app_assets" | awk '{print $1}')"
+readonly app_asset_bytes
 readonly asset_bytes="$((stage_bytes + app_asset_bytes))"
 readonly asset_limit="$((60 * 1024 * 1024))"
 readonly apk_limit="$((130 * 1024 * 1024))"

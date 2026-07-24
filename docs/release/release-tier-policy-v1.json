@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "tiers": {
+    "android_complete": [
+      "local_aggregate",
+      "api34_managed_device",
+      "api34_backup",
+      "api37_backup",
+      "qa_signed_apk",
+      "pixel9_functional",
+      "pixel9_performance"
+    ],
+    "appliance_apk_ready": [
+      "android_complete",
+      "frozen_live_services",
+      "live_service_pixel",
+      "licensed_hotword",
+      "production_assets",
+      "production_audio",
+      "qualified_legacy_ears",
+      "production_signed_apk"
+    ],
+    "embodied_p0_accepted": [
+      "appliance_apk_ready",
+      "qualified_direction_hardware"
+    ]
+  },
+  "evidence_classes_forbidden_as_physical": ["unit", "fake", "emulator"],
+  "missing_gate_status": "blocked_external"
+}

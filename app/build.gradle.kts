@@ -63,6 +63,12 @@ android {
     sourceSets.getByName("main").assets.directories.add(
         rootProject.file("docs/protocols/service-v1/provisional-schema-snapshot").absolutePath,
     )
+    sourceSets.getByName("main").assets.directories.addAll(
+        listOf(
+            rootProject.layout.buildDirectory.dir("generated/production-assets").get().asFile.absolutePath,
+            rootProject.layout.buildDirectory.dir("generated/production-audio").get().asFile.absolutePath,
+        ),
+    )
 
     testOptions {
         unitTests.all {
@@ -99,6 +105,10 @@ android {
         )
         warningsAsErrors = true
     }
+}
+
+tasks.named("preBuild") {
+    dependsOn(rootProject.tasks.named("verifyProductionAssets"), rootProject.tasks.named("verifyProductionAudio"))
 }
 
 dependencies {

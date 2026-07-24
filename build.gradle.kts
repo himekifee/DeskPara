@@ -41,16 +41,58 @@ val verifyModuleGraph = registerQaTask(
     "verifyModuleGraph",
     "scripts/qa/verify-module-graph.sh",
 )
-val verifyProductionAssets = registerQaTask(
-    "verifyProductionAssets",
-    "scripts/qa/external-gate.sh",
-    "production-assets",
-)
-val verifyProductionAudio = registerQaTask(
-    "verifyProductionAudio",
-    "scripts/qa/external-gate.sh",
-    "production-audio",
-)
+val productionAssetsDir = providers.gradleProperty("productionAssetsDir").orElse("")
+val productionAudioDir = providers.gradleProperty("productionAudioDir").orElse("")
+val requireProductionAssets = providers.gradleProperty("requireProductionAssets").orElse("false")
+val requireProductionAudio = providers.gradleProperty("requireProductionAudio").orElse("false")
+val generatedProductionAssets = layout.buildDirectory.dir("generated/production-assets")
+val generatedProductionAudio = layout.buildDirectory.dir("generated/production-audio")
+val verifyProductionAssets = tasks.register<Exec>("verifyProductionAssets") {
+    group = "verification"
+    outputs.dir(generatedProductionAssets)
+    outputs.upToDateWhen { false }
+    doFirst {
+        commandLine(
+            "python3",
+            "-I",
+            layout.projectDirectory.file("scripts/qa/production_admission.py").asFile.absolutePath,
+            "assets",
+            "--input-root",
+            productionAssetsDir.get(),
+            "--output-root",
+            generatedProductionAssets.get().asFile.absolutePath,
+            "--required",
+            requireProductionAssets.get(),
+        )
+    }
+}
+val verifyProductionAudio = tasks.register<Exec>("verifyProductionAudio") {
+    group = "verification"
+    outputs.dir(generatedProductionAudio)
+    outputs.upToDateWhen { false }
+    doFirst {
+        commandLine(
+            "python3",
+            "-I",
+            layout.projectDirectory.file("scripts/qa/production_admission.py").asFile.absolutePath,
+            "audio",
+            "--input-root",
+            productionAudioDir.get(),
+            "--output-root",
+            generatedProductionAudio.get().asFile.absolutePath,
+            "--required",
+            requireProductionAudio.get(),
+        )
+    }
+}
+val testProductionAdmission = tasks.register<Exec>("testProductionAdmission") {
+    group = "verification"
+    commandLine(
+        "python3",
+        "-I",
+        layout.projectDirectory.file("scripts/qa/production_admission_test.py").asFile.absolutePath,
+    )
+}
 val verifyHotwordModel = registerQaTask(
     "verifyHotwordModel",
     "scripts/qa/external-gate.sh",
@@ -76,6 +118,15 @@ val generateSbom = registerQaTask(
     "scripts/qa/dependency-policy.sh",
     "sbom",
 )
+generateSbom.configure { dependsOn(licenseCheck) }
+val testDependencyPolicy = tasks.register<Exec>("testDependencyPolicy") {
+    group = "verification"
+    commandLine(
+        "python3",
+        "-I",
+        layout.projectDirectory.file("scripts/qa/dependency_policy_test.py").asFile.absolutePath,
+    )
+}
 val validateEvidence = registerQaTask(
     "validateEvidence",
     "scripts/qa/evidence.sh",
@@ -91,11 +142,36 @@ val verifyReleasePolicy = registerQaTask(
     "scripts/qa/release-gates.sh",
     "--source-only",
 )
+val verifyTrustRegistry = tasks.register<Exec>("verifyTrustRegistry") {
+    group = "verification"
+    commandLine(
+        "python3",
+        "-I",
+        layout.projectDirectory.file("scripts/qa/trust_registry.py").asFile.absolutePath,
+        "verify",
+    )
+}
+val testTrustRegistry = tasks.register<Exec>("testTrustRegistry") {
+    group = "verification"
+    commandLine(
+        "python3",
+        "-I",
+        layout.projectDirectory.file("scripts/qa/trust_registry_test.py").asFile.absolutePath,
+    )
+}
+val testReleaseTiers = tasks.register<Exec>("testReleaseTiers") {
+    group = "verification"
+    commandLine(
+        "python3",
+        "-I",
+        layout.projectDirectory.file("scripts/qa/release_tiers_test.py").asFile.absolutePath,
+    )
+}
 
 registerQaTask("backupPolicyApi34", "scripts/qa/backup-policy.sh", "34")
-    .configure { dependsOn(":test:backup-probe:assembleDebug") }
+    .configure { dependsOn(":app:assembleDebug", ":test:backup-probe:assembleDebug") }
 registerQaTask("backupPolicyApi37", "scripts/qa/backup-policy.sh", "37")
-    .configure { dependsOn(":test:backup-probe:assembleDebug") }
+    .configure { dependsOn(":app:assembleDebug", ":test:backup-probe:assembleDebug") }
 
 tasks.register<Exec>("buildQaCandidate") {
     group = "build"
@@ -115,13 +191,27 @@ tasks.register("buildFoundation") {
         foundationContract,
         verifyPinnedTools,
         verifyModuleGraph,
+        verifyTrustRegistry,
+        testTrustRegistry,
+        testReleaseTiers,
+        testProductionAdmission,
+        testDependencyPolicy,
         licenseCheck,
         generateSbom,
     )
 }
 
 tasks.named("check") {
-    dependsOn(foundationContract, verifyPinnedTools, verifyModuleGraph)
+    dependsOn(
+        foundationContract,
+        verifyPinnedTools,
+        verifyModuleGraph,
+        verifyTrustRegistry,
+        testTrustRegistry,
+        testReleaseTiers,
+        testProductionAdmission,
+        testDependencyPolicy,
+    )
 }
 
 tasks.register("buildQaHooks") {

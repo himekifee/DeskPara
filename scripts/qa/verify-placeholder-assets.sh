@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly ROOT_DIR
 readonly ASSET_DIR="$ROOT_DIR/feature/stage/src/main/assets/character/placeholder_v1"
 readonly MANIFEST="$ASSET_DIR/manifest.json"
 readonly MAX_BYTES=$((60 * 1024 * 1024))

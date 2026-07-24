@@ -4,6 +4,8 @@
 local.properties
 .idea/
 *.iml
+__pycache__/
+*.py[cod]
 
 # Android build outputs and signing material
 *.apk

@@ -36,7 +36,8 @@ jq -e '
   ([.files[].path] | sort) == ([.encoder,.decoder,.joiner,.tokens,.keywords,.license_file] | sort)
 ' "$manifest" >/dev/null || { printf 'HOTWORD_MODEL=FAIL reason=invalid_manifest\n' >&2; exit 1; }
 
-readonly license_file="$(jq -r '.license_file' "$manifest")"
+license_file="$(jq -r '.license_file' "$manifest")"
+readonly license_file
 [[ -s "$model_dir/$license_file" ]] || { printf 'HOTWORD_MODEL=FAIL reason=missing_license\n' >&2; exit 1; }
 
 total_bytes=0

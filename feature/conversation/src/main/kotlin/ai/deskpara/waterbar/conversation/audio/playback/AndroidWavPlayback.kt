@@ -15,14 +15,24 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 class AssetFallbackWavSource(
     private val assets: AssetManager,
-    private val path: String = "demo/fallback-placeholder.wav",
+    private val path: String? = null,
 ) : FallbackWavSource {
-    override fun load(): ByteArray? = runCatching {
-        assets.open(path).use { input ->
-            val bytes = input.readNBytes(CharacterPlaybackPort.MAX_STORED_WAV_BYTES + 1)
-            bytes.takeIf { it.size <= CharacterPlaybackPort.MAX_STORED_WAV_BYTES }
+    override fun load(): ByteArray? = listOfNotNull(path, PRODUCTION_FALLBACK, PLACEHOLDER_FALLBACK)
+        .asSequence()
+        .mapNotNull { candidate ->
+            runCatching {
+                assets.open(candidate).use { input ->
+                    val bytes = input.readNBytes(CharacterPlaybackPort.MAX_STORED_WAV_BYTES + 1)
+                    bytes.takeIf { it.size <= CharacterPlaybackPort.MAX_STORED_WAV_BYTES }
+                }
+            }.getOrNull()
         }
-    }.getOrNull()
+        .firstOrNull()
+
+    private companion object {
+        const val PRODUCTION_FALLBACK = "demo/production/fallback.wav"
+        const val PLACEHOLDER_FALLBACK = "demo/fallback-placeholder.wav"
+    }
 }
 
 class AndroidWavPlayer @Inject constructor(

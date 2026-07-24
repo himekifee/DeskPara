@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "enrollment_state": "locked",
+  "owner_enrollment_root": null,
+  "roles": {
+    "assets": null,
+    "audio": null,
+    "hotword": null,
+    "legacy_ears": null,
+    "direction_hardware": null,
+    "release": null
+  }
+}

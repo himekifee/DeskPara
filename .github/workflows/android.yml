@@ -31,6 +31,8 @@ jobs:
         run: |
           scripts/qa/verify-placeholder-assets.sh
           scripts/qa/performance-budget.sh
+      - name: Verify dependency licenses and generate SBOM
+        run: ./gradlew --no-daemon testDependencyPolicy licenseCheck generateSbom
       - name: Test, lint, and assemble
         run: ./gradlew --no-daemon jvmTest testDebugUnitTest lintDebug assembleDebug assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -40,6 +42,8 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*-unsigned.apk
             **/build/reports/lint-results-debug.html
+            build/reports/dependency-policy/licenses-v1.json
+            build/reports/dependency-policy/bom.cdx.json
           if-no-files-found: error
           retention-days: 14
 

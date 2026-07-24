@@ -31,23 +31,10 @@ if [[ -d "$ROOT_DIR/.git" ]]; then
     "$gitleaks_bin" git --redact "$ROOT_DIR"
 fi
 
-blocked_count=0
-for policy_mode in licenses sbom; do
-    set +e
-    policy_output="$(bash "$ROOT_DIR/scripts/qa/dependency-policy.sh" "$policy_mode" 2>&1)"
-    policy_exit=$?
-    set -e
-    printf '%s\n' "$policy_output"
-    if [[ "$policy_exit" == 3 && "$policy_output" == *"DEPENDENCY_POLICY=blocked_downstream"* ]]; then
-        blocked_count=$((blocked_count + 1))
-    elif [[ "$policy_exit" != 0 ]]; then
-        exit "$policy_exit"
-    fi
-done
+python3 -I "$ROOT_DIR/scripts/qa/dependency_policy_test.py"
 
-if [[ "$blocked_count" != 0 ]]; then
-    printf 'RELEASE_SOURCE_GATES=blocked_downstream blocked=%s owner=todo-22\n' "$blocked_count"
-    exit 3
-fi
+for policy_mode in licenses sbom; do
+    bash "$ROOT_DIR/scripts/qa/dependency-policy.sh" "$policy_mode"
+done
 
 printf 'RELEASE_SOURCE_GATES=PASS\n'

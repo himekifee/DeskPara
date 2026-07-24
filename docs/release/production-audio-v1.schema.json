@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpara.ai/schemas/production-audio-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "classification", "provenance", "voice_approval", "files"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "classification": { "const": "production_fallback_audio_non_user" },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license_id", "rights_holder", "approved_by", "content_classification"],
+      "properties": {
+        "license_id": { "enum": ["CC0-1.0", "CC-BY-4.0", "LicenseRef-DeskPara-Commissioned"] },
+        "rights_holder": { "type": "string", "pattern": "^[A-Za-z0-9 ._-]{2,120}$" },
+        "approved_by": { "const": "Grider" },
+        "content_classification": { "const": "licensed_non_user" }
+      }
+    },
+    "voice_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["voice_id", "system_tts", "consent_record_sha256"],
+      "properties": {
+        "voice_id": { "const": "deskpara_catgirl" },
+        "system_tts": { "const": false },
+        "consent_record_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "size_bytes"],
+        "properties": {
+          "path": { "enum": ["demo/production/fallback.wav", "demo/production/opening.wav"] },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "size_bytes": { "type": "integer", "minimum": 6444, "maximum": 6291456 }
+        }
+      }
+    }
+  }
+}

@@ -24,7 +24,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
-private const val CHARACTER_ROOT = "character/placeholder_v1"
+private const val PLACEHOLDER_CHARACTER_ROOT = "character/placeholder_v1"
+private const val PRODUCTION_CHARACTER_ROOT = "character/production_v1"
 
 @Composable
 fun CharacterStage(
@@ -75,7 +76,12 @@ fun CharacterStage(
 
 private class AndroidCharacterRuntime(context: Context) : Closeable {
     private val assets = context.assets
-    private val manifest = assets.open("$CHARACTER_ROOT/manifest.json").bufferedReader().use {
+    private val characterRoot = if (runCatching { assets.open("$PRODUCTION_CHARACTER_ROOT/manifest.json").close() }.isSuccess) {
+        PRODUCTION_CHARACTER_ROOT
+    } else {
+        PLACEHOLDER_CHARACTER_ROOT
+    }
+    private val manifest = assets.open("$characterRoot/manifest.json").bufferedReader().use {
         CharacterManifestParser.parse(it.readText())
     }
     private val cache = DecodedLayerCache(LayerDecoder(::decode))
@@ -93,7 +99,7 @@ private class AndroidCharacterRuntime(context: Context) : Closeable {
     }
 
     private fun decode(path: String): DecodedLayer {
-        val bitmap = assets.open("$CHARACTER_ROOT/$path").use { input ->
+        val bitmap = assets.open("$characterRoot/$path").use { input ->
             BitmapFactory.decodeStream(
                 input,
                 null,
@@ -101,7 +107,7 @@ private class AndroidCharacterRuntime(context: Context) : Closeable {
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                     inScaled = false
                 },
-            ) ?: error("Unable to decode placeholder layer")
+            ) ?: error("Unable to decode character layer")
         }
         return AndroidDecodedLayer(bitmap)
     }

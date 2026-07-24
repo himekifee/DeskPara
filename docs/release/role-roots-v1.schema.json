@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpara.ai/schemas/role-roots-v1.schema.json",
+  "title": "DeskPara independently enrolled release role roots",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "enrollment_state", "owner_enrollment_root", "roles"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "enrollment_state": { "const": "locked" },
+    "owner_enrollment_root": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/root" }
+      ]
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assets", "audio", "hotword", "legacy_ears", "direction_hardware", "release"],
+      "properties": {
+        "assets": { "$ref": "#/$defs/role" },
+        "audio": { "$ref": "#/$defs/role" },
+        "hotword": { "$ref": "#/$defs/role" },
+        "legacy_ears": { "$ref": "#/$defs/role" },
+        "direction_hardware": { "$ref": "#/$defs/role" },
+        "release": { "$ref": "#/$defs/role" }
+      }
+    }
+  },
+  "$defs": {
+    "root": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "public_key_text"],
+      "properties": {
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "public_key_text": { "type": "string", "minLength": 80, "maxLength": 256 }
+      }
+    },
+    "role": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha256", "public_key_text", "authorization_sha256", "approver", "approved_at"],
+          "properties": {
+            "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "public_key_text": { "type": "string", "minLength": 80, "maxLength": 256 },
+            "authorization_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "approver": { "const": "Grider" },
+            "approved_at": { "type": "string", "format": "date-time" }
+          }
+        }
+      ]
+    }
+  }
+}

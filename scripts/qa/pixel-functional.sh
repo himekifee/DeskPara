@@ -30,7 +30,8 @@ if [[ ! "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || [[ "$($adb_bin -s "$serial" get-st
     exit 3
 fi
 
-readonly model="$($adb_bin -s "$serial" shell getprop ro.product.model | tr -d '\r')"
+model="$($adb_bin -s "$serial" shell getprop ro.product.model | tr -d '\r')"
+readonly model
 if [[ "$model" != "Pixel 9 Pro" ]]; then
     printf 'PIXEL_QUALIFICATION=blocked_external reason=wrong_device_model observed_model=%q\n' "$model"
     exit 3

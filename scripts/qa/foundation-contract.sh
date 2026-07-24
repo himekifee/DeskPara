@@ -101,7 +101,7 @@ for pin in "${required_pins[@]}"; do
 done
 
 if rg -n --glob '*.gradle.kts' --glob '*.toml' \
-    '(?i)(-alpha|-beta|-rc[0-9]|snapshot|mavenLocal\(|jcenter\(|org\.jetbrains\.kotlin\.android|androidx\.room|provider.*sdk)' \
+    '(?i)(-alpha|-beta|-rc[0-9]|version[[:space:]]*=[^\n]*snapshot|:[0-9][^":)]*-snapshot|mavenLocal\(|jcenter\(|org\.jetbrains\.kotlin\.android|androidx\.room|provider.*sdk)' \
     "$ROOT_DIR"; then
   printf 'INVALID preview repository, preview artifact, or forbidden dependency\n'
   exit 1

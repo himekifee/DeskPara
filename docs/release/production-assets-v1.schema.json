@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpara.ai/schemas/production-assets-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "classification", "provenance", "runtime_manifest", "files"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "classification": { "const": "production_character_non_user" },
+    "provenance": { "$ref": "#/$defs/provenance" },
+    "runtime_manifest": { "const": "character/manifest.json" },
+    "files": {
+      "type": "array",
+      "minItems": 26,
+      "maxItems": 96,
+      "items": { "$ref": "#/$defs/file" }
+    }
+  },
+  "$defs": {
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license_id", "rights_holder", "approved_by", "content_classification"],
+      "properties": {
+        "license_id": { "enum": ["CC0-1.0", "CC-BY-4.0", "LicenseRef-DeskPara-Commissioned"] },
+        "rights_holder": { "type": "string", "pattern": "^[A-Za-z0-9 ._-]{2,120}$" },
+        "approved_by": { "const": "Grider" },
+        "content_classification": { "const": "licensed_non_user" }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size_bytes"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^[a-z0-9_]+(?:/[a-z0-9_.-]+)+$" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 62914560 }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Verify pinned CI policy
+        run: scripts/qa/ci-policy.sh
+      - name: Verify placeholders and budgets
+        run: |
+          scripts/qa/verify-placeholder-assets.sh
+          scripts/qa/performance-budget.sh
+      - name: Test, lint, and assemble
+        run: ./gradlew --no-daemon jvmTest testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-unsigned-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*-unsigned.apk
+            **/build/reports/lint-results-debug.html
+          if-no-files-found: error
+          retention-days: 14
+
+  managed-device-api34:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3
+      - name: Run API 34 managed-device tests
+        run: ./gradlew --no-daemon :app:pixel2Api34DebugAndroidTest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: managed-device-api34-${{ github.sha }}
+          path: app/build/reports/androidTests/managedDevice/debug/allDevices/
+          if-no-files-found: error
+          retention-days: 14

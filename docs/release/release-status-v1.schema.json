@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpara.ai/schemas/release-status-v1.schema.json",
+  "title": "DeskPara Android unsigned release status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source_commit", "source_tree", "artifact", "tiers"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "source_commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "source_tree": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "filename", "sha256", "size_bytes", "installable"],
+      "properties": {
+        "kind": { "const": "unsigned_apk" },
+        "filename": { "type": "string", "pattern": "^[A-Za-z0-9._-]+-unsigned\\.apk$" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 136314880 },
+        "installable": { "const": false }
+      }
+    },
+    "tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["android_complete", "appliance_apk_ready", "embodied_p0_accepted"],
+      "properties": {
+        "android_complete": { "$ref": "#/$defs/tier" },
+        "appliance_apk_ready": { "$ref": "#/$defs/tier" },
+        "embodied_p0_accepted": { "$ref": "#/$defs/tier" }
+      }
+    }
+  },
+  "$defs": {
+    "tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "enum": ["pass", "blocked_external", "deferred_security"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 160 }
+      }
+    }
+  }
+}

@@ -24,6 +24,27 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationOrchestratorTest {
     @Test
+    fun `one hundred virtual sessions preserve cleanup and real cooldown accounting`() = runTest {
+        val scenario = scenarios.first { it.id == "stress-meeting-water" }
+        val fakes = FaultCapableFakeEnvironment()
+        val runtime = ConversationOrchestrator(this, fakes.ports)
+
+        repeat(100) { index ->
+            scenario.turns.forEach { fakes.turns.script.enqueue(FakeStep(PortResult.Success(it))) }
+            scenario.perceptions.forEach { fakes.perception.script.enqueue(FakeStep(PortResult.Success(it))) }
+            runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+            advanceUntilIdle()
+
+            val idle = assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+            assertTrue(idle.hotwordArmed)
+            assertEquals(index + 1, fakes.cleanup.cleanups)
+        }
+
+        assertTrue(fakes.clock.nowMs() >= 100 * 15_000L)
+        runtime.close()
+    }
+
+    @Test
     fun `startup recovery stays disarmed and retries through cleanup before cooldown`() = runTest {
         val fakes = FaultCapableFakeEnvironment()
         val runtime = ConversationOrchestrator(

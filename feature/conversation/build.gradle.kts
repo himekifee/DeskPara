@@ -1,6 +1,60 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.provider.Property
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+import javax.inject.Inject
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.ksp)
+}
+
+abstract class PrepareHotwordAssets : DefaultTask() {
+    @get:Inject
+    abstract val fileSystemOperations: FileSystemOperations
+
+    @get:Input
+    @get:Optional
+    abstract val sourcePath: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        fileSystemOperations.sync {
+            sourcePath.orNull?.let { from(it) }
+            into(outputDirectory.dir("hotword"))
+        }
+    }
+}
+
+val hotwordModelDir = providers.gradleProperty("hotwordModelDir")
+val requireHotwordModel = providers.gradleProperty("requireHotwordModel")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+val generatedHotwordAssets = layout.buildDirectory.dir("generated/hotword-assets")
+
+val verifyInjectedHotwordModel = tasks.register<Exec>("verifyInjectedHotwordModel") {
+    group = "verification"
+    doFirst {
+        commandLine(
+            "bash",
+            rootProject.layout.projectDirectory.file("scripts/qa/hotword-model-gate.sh").asFile.absolutePath,
+            hotwordModelDir.orNull.orEmpty(),
+            requireHotwordModel.get().toString(),
+        )
+    }
+}
+
+val prepareHotwordAssets = tasks.register<PrepareHotwordAssets>("prepareHotwordAssets") {
+    dependsOn(verifyInjectedHotwordModel)
+    sourcePath.set(hotwordModelDir)
+    outputDirectory.set(generatedHotwordAssets)
 }
 
 android {
@@ -17,6 +71,15 @@ android {
         abortOnError = true
         disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
         warningsAsErrors = true
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            prepareHotwordAssets,
+            PrepareHotwordAssets::outputDirectory,
+        )
     }
 }
 

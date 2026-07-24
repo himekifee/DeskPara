@@ -44,6 +44,8 @@ interface ConversationRuntime {
     fun cancel()
 
     fun lifecycleStopped()
+
+    fun audioPermissionChanged(granted: Boolean) = Unit
 }
 
 class ConversationOrchestrator(

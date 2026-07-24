@@ -158,6 +158,10 @@ class StageController @Inject constructor(
         conversation.lifecycleStopped()
     }
 
+    fun onAudioPermissionChanged(granted: Boolean) {
+        conversation.audioPermissionChanged(granted)
+    }
+
     private fun applyConversation(state: ConversationState, failure: RuntimeFailure?) {
         mutableState.update { ui ->
             if (ui.adminVisible) return@update ui

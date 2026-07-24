@@ -47,6 +47,7 @@ class OfflineStoryCatalog(private val readAsset: (String) -> String) {
 
 class OfflineStoryEnvironment(
     private val assetManager: AssetManager,
+    hotword: HotwordPort = HotwordPort { emptyFlow() },
 ) {
     private val catalog = OfflineStoryCatalog { path -> assetManager.open(path).bufferedReader().use { it.readText() } }
     private var story: OfflineStory? = null
@@ -56,7 +57,7 @@ class OfflineStoryEnvironment(
     val ports: ConversationEnvironment = ConversationEnvironment(
         clock = MonotonicClock(SystemClock::elapsedRealtime),
         timers = RealTimerPort(MonotonicClock(SystemClock::elapsedRealtime)),
-        hotword = HotwordPort { emptyFlow() },
+        hotword = hotword,
         permissions = PermissionPort { PortResult.Success(Unit) },
         preparation = SessionPreparationPort(::prepare),
         turns = TurnPort(::turn),

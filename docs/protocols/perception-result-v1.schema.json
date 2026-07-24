@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskpara.ai/schemas/perception-result-v1.schema.json",
+  "title": "DeskPara PerceptionResult v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "observation", "confidence"],
+  "properties": {
+    "status": { "enum": ["ok", "unknown", "failed"] },
+    "observation": { "type": "string", "maxLength": 500 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+  }
+}

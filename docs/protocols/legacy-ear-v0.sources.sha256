@@ -1,0 +1,4 @@
+1eeb07e552945fec0e95df716af26f6a113ec1b53789f40b8541bff3372586c9  firmware/src/main.cpp
+be7c214cda969621dec5aa8e301edc0b70dd520bea16894abe47a10d35471235  firmware/lib/catears_core/src/command_packet.cpp
+1d968f625ac590beea1eecce760aaa4a6b55fee9f86d3df1d0aa7f4e2bea70c4  firmware/lib/catears_core/src/command_packet.hpp
+252b81e6559e3b968ff3eadc94d821574d621d61939d88a85405327a02d9abea  actions/protocol.ts

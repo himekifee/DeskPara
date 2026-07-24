@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "default_gaze": "CENTER",
+  "moods": {
+    "neutral": { "resting_recipe": "idle", "speaking_recipe": "speaking_neutral", "ear_action": "relax" },
+    "annoyed_cute": { "resting_recipe": "speaking_grumpy", "speaking_recipe": "speaking_grumpy", "ear_action": "twitch" },
+    "soft": { "resting_recipe": "comfort", "speaking_recipe": "comfort", "ear_action": "listen" },
+    "happy": { "resting_recipe": "celebrate", "speaking_recipe": "celebrate", "ear_action": "happy" },
+    "quiet": { "resting_recipe": "quiet", "speaking_recipe": "quiet", "ear_action": "sleepy" },
+    "confused": { "resting_recipe": "error", "speaking_recipe": "error", "ear_action": "confused" },
+    "supportive": { "resting_recipe": "comfort", "speaking_recipe": "comfort", "ear_action": "relax" }
+  },
+  "overrides": {
+    "starting": { "recipe": "orienting", "ear_action": "alert" },
+    "requesting_turn": { "recipe": "thinking", "ear_action": "listen" },
+    "silent_reply": { "recipe": "quiet", "ear_action": "sleepy" },
+    "capturing_audio": { "recipe": "listening", "ear_action": "listen" },
+    "capturing_visual": { "recipe": "camera_ready", "ear_action": "listen" },
+    "capturing_audio_visual": { "recipe": "camera_ready", "ear_action": "listen" },
+    "perceiving": { "recipe": "thinking", "ear_action": "listen" },
+    "closing_cleanup": { "recipe": "quiet", "ear_action": "relax" },
+    "cooldown": { "recipe": "idle", "ear_action": "relax" },
+    "error_recovery": { "recipe": "error", "ear_action": "confused" }
+  }
+}

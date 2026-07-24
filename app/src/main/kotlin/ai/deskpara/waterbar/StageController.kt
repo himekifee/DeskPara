@@ -88,6 +88,7 @@ class StageController @Inject constructor(
                 modelBaseUrl = admin.modelBaseUrl,
                 modelId = admin.modelId,
                 credential = admin.credential,
+                ttsUrl = admin.ttsUrl,
             ),
         )
     }

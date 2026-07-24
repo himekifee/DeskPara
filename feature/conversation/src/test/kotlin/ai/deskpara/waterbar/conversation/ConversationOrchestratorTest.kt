@@ -11,6 +11,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -96,6 +99,64 @@ class ConversationOrchestratorTest {
         advanceUntilIdle()
 
         assertEquals(idle, runtime.state.value)
+        runtime.close()
+    }
+
+    @Test
+    fun `cancel invalidates a running model effect and cannot start later work`() = runTest {
+        val fakes = FaultCapableFakeEnvironment()
+        fakes.turns.script.enqueue(FakeStep(PortResult.Success(openingTurn), delayMs = 10_000))
+        val runtime = ConversationOrchestrator(this, fakes.ports)
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        runCurrent()
+        assertInstanceOf(ConversationState.RequestingTurn::class.java, runtime.state.value)
+
+        runtime.cancel()
+        advanceUntilIdle()
+
+        assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+        assertEquals(1, fakes.turns.requests)
+        assertEquals(0, fakes.playback.plays)
+        assertEquals(0, fakes.capture.captures)
+        assertEquals(0, fakes.perception.requests)
+        assertEquals(1, fakes.cleanup.cleanups)
+        runtime.close()
+    }
+
+    @Test
+    fun `late cancellation-resistant callback cannot mutate a newer session`() = runTest {
+        val fakes = FaultCapableFakeEnvironment()
+        val stubborn = object : TurnPort {
+            var requests = 0
+            override suspend fun request(
+                token: EffectToken,
+                history: List<ai.deskpara.waterbar.domain.HistoryEntry>,
+                closingRequest: Boolean,
+            ): PortResult<String> {
+                requests += 1
+                return if (requests == 1) {
+                    withContext(NonCancellable) {
+                        delay(2_000)
+                        PortResult.Success(openingTurn)
+                    }
+                } else {
+                    PortResult.Success(terminalTurn)
+                }
+            }
+        }
+        val runtime = ConversationOrchestrator(this, fakes.ports.copy(turns = stubborn))
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        runCurrent()
+        runtime.cancel()
+        runCurrent()
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        advanceUntilIdle()
+
+        assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+        assertEquals(2, stubborn.requests)
+        assertEquals(0, fakes.capture.captures)
+        assertEquals(1, fakes.playback.plays)
+        assertEquals(2, fakes.cleanup.cleanups)
         runtime.close()
     }
 
@@ -244,7 +305,7 @@ class ConversationOrchestratorTest {
             },
             FaultCase("cleanup-timeout") { fakes ->
                 fakes.turns.script.enqueue(FakeStep(PortResult.Success(terminalTurn)))
-                fakes.cleanup.result = PortResult.Failure(RuntimeFailure.CLEANUP_TIMEOUT)
+                fakes.cleanup.result = CleanupResult.TimedOut(setOf("media"))
             },
         )
     }

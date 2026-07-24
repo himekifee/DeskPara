@@ -60,6 +60,9 @@ android {
     }
 
     sourceSets.getByName("test").resources.directories.add("src/main/assets")
+    sourceSets.getByName("main").assets.directories.add(
+        rootProject.file("docs/protocols/service-v1/provisional-schema-snapshot").absolutePath,
+    )
 
     testOptions {
         unitTests.all {

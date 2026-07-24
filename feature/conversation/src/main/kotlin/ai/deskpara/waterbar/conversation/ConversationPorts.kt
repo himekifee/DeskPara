@@ -3,11 +3,13 @@ package ai.deskpara.waterbar.conversation
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
+import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.HistoryEntry
 import ai.deskpara.waterbar.domain.MediaReference
 import ai.deskpara.waterbar.domain.MonotonicClock
 import ai.deskpara.waterbar.domain.SessionTrigger
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 
 enum class RuntimeMode { OFFLINE, DEMO, LIVE }
 
@@ -16,10 +18,13 @@ data class RuntimeConfiguration(
     val modelBaseUrl: String = "",
     val modelId: String = "",
     val credential: String = "",
+    val ttsUrl: String = "https://deskpara.whitemirrors.ai/api/v1/tts",
+    val ttsCredential: String = "",
 ) {
     fun isLiveConfigured(): Boolean =
         mode != RuntimeMode.LIVE ||
-            (modelBaseUrl.startsWith("https://") && modelId.isNotBlank() && credential.isNotBlank())
+            (modelBaseUrl.startsWith("https://") && modelId.isNotBlank() && credential.isNotBlank() &&
+                ttsUrl.startsWith("https://"))
 }
 
 enum class RuntimeFailure {
@@ -63,25 +68,42 @@ fun interface SessionPreparationPort {
 }
 
 fun interface TurnPort {
-    suspend fun request(history: List<HistoryEntry>, closingRequest: Boolean): PortResult<String>
+    suspend fun request(token: EffectToken, history: List<HistoryEntry>, closingRequest: Boolean): PortResult<String>
 }
 
 fun interface PerceptionPort {
-    suspend fun perceive(request: NextInput, media: List<MediaReference>): PortResult<String>
+    suspend fun perceive(token: EffectToken, request: NextInput, media: List<MediaReference>): PortResult<String>
 }
 
 fun interface PlaybackPort {
-    suspend fun play(reply: String): PortResult<Unit>
+    suspend fun play(token: EffectToken, reply: String): PortResult<Unit>
 
     suspend fun stop(): PortResult<Unit> = PortResult.Success(Unit)
 }
 
 fun interface CapturePort {
-    suspend fun capture(request: NextInput): PortResult<CapturePayload>
+    suspend fun capture(token: EffectToken, request: NextInput): PortResult<CapturePayload>
+}
+
+sealed interface CleanupResult {
+    data object Succeeded : CleanupResult
+    data class TimedOut(val remainingResourceKinds: Set<String>) : CleanupResult {
+        init {
+            require(remainingResourceKinds.isNotEmpty())
+        }
+    }
 }
 
 fun interface CleanupPort {
-    suspend fun cleanup(reason: CloseReason): PortResult<Set<String>>
+    suspend fun cleanup(token: EffectToken, reason: CloseReason): CleanupResult
+}
+
+fun interface MediaReleasePort {
+    suspend fun release(media: List<MediaReference>): Set<String>
+
+    companion object {
+        val NONE = MediaReleasePort { emptySet() }
+    }
 }
 
 interface TimerPort {
@@ -90,6 +112,22 @@ interface TimerPort {
     suspend fun replyDwell(durationMs: Long)
 
     suspend fun cooldown(untilMs: Long): Long
+}
+
+class RealTimeTimerPort(private val clock: MonotonicClock) : TimerPort {
+    override suspend fun sessionDeadline(deadlineAtMs: Long): Long {
+        delay((deadlineAtMs - clock.nowMs()).coerceAtLeast(0))
+        return clock.nowMs()
+    }
+
+    override suspend fun replyDwell(durationMs: Long) {
+        delay(durationMs)
+    }
+
+    override suspend fun cooldown(untilMs: Long): Long {
+        delay((untilMs - clock.nowMs()).coerceAtLeast(0))
+        return clock.nowMs()
+    }
 }
 
 fun interface LegacyEarPort {
@@ -113,6 +151,7 @@ data class ConversationEnvironment(
     val playback: PlaybackPort,
     val capture: CapturePort,
     val cleanup: CleanupPort,
+    val mediaRelease: MediaReleasePort = MediaReleasePort.NONE,
     val ears: LegacyEarPort,
     val direction: DirectionDockPort,
 )

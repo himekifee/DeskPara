@@ -56,6 +56,14 @@ class SingleOwnerAudio(
         }
     }
 
+    suspend fun stopAll() {
+        transition.withLock {
+            hotwordArmed = false
+            playbackSuppressed = true
+            stopActiveLocked()
+        }
+    }
+
     suspend fun playbackStarted() {
         transition.withLock {
             playbackSuppressed = true

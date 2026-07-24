@@ -6,6 +6,7 @@ import ai.deskpara.waterbar.contracts.CameraInput
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
+import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.HistoryEntry
 import ai.deskpara.waterbar.domain.MediaKind
 import ai.deskpara.waterbar.domain.MediaReference
@@ -56,14 +57,14 @@ class OfflineStoryEnvironment(
 
     val ports: ConversationEnvironment = ConversationEnvironment(
         clock = MonotonicClock(SystemClock::elapsedRealtime),
-        timers = RealTimerPort(MonotonicClock(SystemClock::elapsedRealtime)),
+        timers = RealTimeTimerPort(MonotonicClock(SystemClock::elapsedRealtime)),
         hotword = hotword,
         permissions = PermissionPort { PortResult.Success(Unit) },
         preparation = SessionPreparationPort(::prepare),
         turns = TurnPort(::turn),
         perception = PerceptionPort(::perceive),
         playback = object : PlaybackPort {
-            override suspend fun play(reply: String): PortResult<Unit> {
+            override suspend fun play(token: EffectToken, reply: String): PortResult<Unit> {
                 val name = if (turnIndex <= 1) "opening-placeholder.wav" else "fallback-placeholder.wav"
                 val valid = runCatching {
                     assetManager.open("demo/$name").use { input ->
@@ -105,19 +106,27 @@ class OfflineStoryEnvironment(
         )
     }
 
-    private suspend fun turn(history: List<HistoryEntry>, closingRequest: Boolean): PortResult<String> {
+    private suspend fun turn(
+        token: EffectToken,
+        history: List<HistoryEntry>,
+        closingRequest: Boolean,
+    ): PortResult<String> {
         val next = story?.turns?.getOrNull(turnIndex++)
             ?: return PortResult.Failure(RuntimeFailure.MODEL_FAILED)
         return PortResult.Success(next)
     }
 
-    private suspend fun perceive(request: NextInput, media: List<MediaReference>): PortResult<String> {
+    private suspend fun perceive(
+        token: EffectToken,
+        request: NextInput,
+        media: List<MediaReference>,
+    ): PortResult<String> {
         val next = story?.perceptions?.getOrNull(perceptionIndex++)
             ?: return PortResult.Failure(RuntimeFailure.PERCEPTION_FAILED)
         return PortResult.Success(next)
     }
 
-    private suspend fun capture(request: NextInput): PortResult<CapturePayload> {
+    private suspend fun capture(token: EffectToken, request: NextInput): PortResult<CapturePayload> {
         val media = buildList {
             if (request.micSeconds > 0) add(MediaReference(MediaKind.AUDIO, "asset://demo/input.wav"))
             when (request.camera) {
@@ -130,26 +139,10 @@ class OfflineStoryEnvironment(
         else PortResult.Success(CapturePayload(media))
     }
 
-    private suspend fun cleanup(reason: CloseReason): PortResult<Set<String>> {
+    private suspend fun cleanup(token: EffectToken, reason: CloseReason): CleanupResult {
         story = null
         turnIndex = 0
         perceptionIndex = 0
-        return PortResult.Success(emptySet())
-    }
-}
-
-private class RealTimerPort(private val clock: MonotonicClock) : TimerPort {
-    override suspend fun sessionDeadline(deadlineAtMs: Long): Long {
-        delay((deadlineAtMs - clock.nowMs()).coerceAtLeast(0))
-        return clock.nowMs()
-    }
-
-    override suspend fun replyDwell(durationMs: Long) {
-        delay(durationMs)
-    }
-
-    override suspend fun cooldown(untilMs: Long): Long {
-        delay((untilMs - clock.nowMs()).coerceAtLeast(0))
-        return clock.nowMs()
+        return CleanupResult.Succeeded
     }
 }

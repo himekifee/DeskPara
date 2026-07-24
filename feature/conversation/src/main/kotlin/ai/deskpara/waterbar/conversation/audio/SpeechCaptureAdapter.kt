@@ -6,6 +6,7 @@ import ai.deskpara.waterbar.conversation.CapturePort
 import ai.deskpara.waterbar.conversation.PortResult
 import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.domain.CapturePayload
+import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.MediaKind
 import ai.deskpara.waterbar.domain.MediaReference
 import java.io.File
@@ -14,7 +15,9 @@ class SpeechCaptureAdapter(
     private val audio: SingleOwnerAudio,
     private val allocateOutput: () -> File,
 ) : CapturePort {
-    override suspend fun capture(request: NextInput): PortResult<CapturePayload> {
+    override suspend fun capture(token: EffectToken, request: NextInput): PortResult<CapturePayload> = capture(request)
+
+    suspend fun capture(request: NextInput): PortResult<CapturePayload> {
         if (request.micSeconds == 0) return PortResult.Failure(RuntimeFailure.CAPTURE_NO_INPUT)
         if (request.camera != CameraInput.OFF) return PortResult.Failure(RuntimeFailure.CAPTURE_FAILED)
         return when (val result = audio.capture(request.micSeconds, allocateOutput())) {

@@ -15,6 +15,8 @@ import ai.deskpara.waterbar.domain.PlaybackFailureReason
 import ai.deskpara.waterbar.domain.SessionTrigger
 import ai.deskpara.waterbar.domain.TurnFailureReason
 import java.io.Closeable
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -59,6 +61,8 @@ class ConversationOrchestrator(
     private val mutableTrace = MutableStateFlow<List<TraceEntry>>(emptyList())
     private var configuration = RuntimeConfiguration(RuntimeMode.OFFLINE)
     private var quietMode = initialQuietMode
+    private val effectJobs = mutableMapOf<EffectToken, Job>()
+    private val terminalTokens = ConcurrentHashMap.newKeySet<EffectToken>()
     private val actor: Job
 
     override val state: StateFlow<ConversationState> = mutableState.asStateFlow()
@@ -99,6 +103,8 @@ class ConversationOrchestrator(
     fun inject(event: ConversationEvent) = dispatch(event)
 
     override fun close() {
+        effectJobs.values.forEach(Job::cancel)
+        effectJobs.clear()
         events.close()
         actor.cancel()
     }
@@ -113,31 +119,81 @@ class ConversationOrchestrator(
         mutableTrace.update { entries ->
             entries + TraceEntry(event.label(), transition.state.label(), transition.effects.map(ConversationEffect::label))
         }
-        transition.effects.forEach { effect -> scope.launch { execute(effect) } }
+        val activeTokens = transition.state.activeEffectTokens()
+        effectJobs.entries.removeAll { (token, job) ->
+            (token !in activeTokens).also { obsolete -> if (obsolete) job.cancel() }
+        }
+        transition.effects.forEach { effect ->
+            check(effect.token !in effectJobs) { "effect already started: ${effect.token}" }
+            effectJobs[effect.token] = scope.launch { executeSafely(effect) }
+        }
+    }
+
+    private suspend fun executeSafely(effect: ConversationEffect) {
+        try {
+            execute(effect)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            when (effect) {
+                is ConversationEffect.PrepareSession -> terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
+                is ConversationEffect.ScheduleSessionTimeout -> terminal(effect.token, ConversationEvent.SessionTimedOut(effect.token))
+                is ConversationEffect.RequestTurn -> terminal(
+                    effect.token,
+                    ConversationEvent.TurnRequestFailed(effect.token, TurnFailureReason.NETWORK),
+                )
+                is ConversationEffect.PlayReply, is ConversationEffect.StopPlaybackAndComplete -> terminal(
+                    effect.token,
+                    ConversationEvent.ReplyFailed(effect.token, PlaybackFailureReason.PLAYER_ERROR),
+                )
+                is ConversationEffect.WaitSilentReply -> terminal(
+                    effect.token,
+                    ConversationEvent.ReplyFailed(effect.token, PlaybackFailureReason.CANCELLED),
+                )
+                is ConversationEffect.CaptureInput -> terminal(
+                    effect.token,
+                    ConversationEvent.CaptureFailed(effect.token, CaptureFailureReason.DEVICE_ERROR),
+                )
+                is ConversationEffect.RequestPerception -> terminal(
+                    effect.token,
+                    ConversationEvent.PerceptionFailed(effect.token, PerceptionFailureReason.NETWORK),
+                )
+                is ConversationEffect.CleanupSession -> terminal(
+                    effect.token,
+                    ConversationEvent.CleanupFailedTimeout(effect.token, setOf("cleanup")),
+                )
+                is ConversationEffect.ScheduleCooldown -> terminal(
+                    effect.token,
+                    ConversationEvent.CooldownElapsed(effect.token, environment.clock.nowMs()),
+                )
+            }
+        }
     }
 
     private suspend fun execute(effect: ConversationEffect) {
         when (effect) {
             is ConversationEffect.PrepareSession -> prepare(effect)
             is ConversationEffect.ScheduleSessionTimeout -> {
-                environment.timers.sessionDeadline(effect.deadlineAtMs)?.let { dispatch(ConversationEvent.SessionTimedOut(effect.token)) }
+                environment.timers.sessionDeadline(effect.deadlineAtMs)?.let {
+                    terminal(effect.token, ConversationEvent.SessionTimedOut(effect.token))
+                }
             }
             is ConversationEffect.RequestTurn -> requestTurn(effect)
             is ConversationEffect.PlayReply -> play(effect)
             is ConversationEffect.WaitSilentReply -> {
                 environment.timers.replyDwell(effect.durationMs)
-                dispatch(ConversationEvent.ReplyCompleted(effect.token))
+                terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
             }
             is ConversationEffect.StopPlaybackAndComplete -> {
                 environment.playback.stop()
-                dispatch(ConversationEvent.ReplyCompleted(effect.token))
+                terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
             }
             is ConversationEffect.CaptureInput -> capture(effect)
             is ConversationEffect.RequestPerception -> perceive(effect)
             is ConversationEffect.CleanupSession -> cleanup(effect)
             is ConversationEffect.ScheduleCooldown -> {
                 val nowMs = environment.timers.cooldown(effect.untilMs)
-                dispatch(ConversationEvent.CooldownElapsed(effect.token, nowMs))
+                terminal(effect.token, ConversationEvent.CooldownElapsed(effect.token, nowMs))
             }
         }
     }
@@ -145,13 +201,19 @@ class ConversationOrchestrator(
     private suspend fun prepare(effect: ConversationEffect.PrepareSession) {
         if (!configuration.isLiveConfigured()) {
             fail(RuntimeFailure.CONFIGURATION_REQUIRED)
-            dispatch(ConversationEvent.SessionPreparationFailed(effect.token))
+            terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
+            return
+        }
+        val prepared = environment.preparation.prepare(configuration, quietMode, effect.trigger)
+        if (prepared is PortResult.Failure) {
+            fail(prepared.reason)
+            terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
             return
         }
         val permission = environment.permissions.ensureRequestedPermissions()
         if (permission is PortResult.Failure) {
             fail(permission.reason)
-            dispatch(ConversationEvent.SessionPreparationFailed(effect.token))
+            terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
             return
         }
         if (environment.ears.prepareForSession() is PortResult.Failure) {
@@ -160,74 +222,80 @@ class ConversationOrchestrator(
         if (environment.direction.orientOnce() is PortResult.Failure) {
             dispatch(ConversationEvent.DockFailed(DockFailureReason.UNAVAILABLE))
         }
-        when (val prepared = environment.preparation.prepare(configuration, quietMode, effect.trigger)) {
-            is PortResult.Success -> dispatch(ConversationEvent.SessionPrepared(effect.token))
-            is PortResult.Failure -> {
-                fail(prepared.reason)
-                dispatch(ConversationEvent.SessionPreparationFailed(effect.token))
-            }
-        }
+        terminal(effect.token, ConversationEvent.SessionPrepared(effect.token))
     }
 
     private suspend fun requestTurn(effect: ConversationEffect.RequestTurn) {
-        when (val result = environment.turns.request(effect.history, effect.closingRequest)) {
+        when (val result = environment.turns.request(effect.token, effect.history, effect.closingRequest)) {
             is PortResult.Success -> try {
-                dispatch(ConversationEvent.TurnResponseReceived(effect.token, TurnResponseFactory.parse(result.value)))
+                terminal(effect.token, ConversationEvent.TurnResponseReceived(effect.token, TurnResponseFactory.parse(result.value)))
             } catch (_: ContractViolationException) {
                 fail(RuntimeFailure.MODEL_INVALID_PAYLOAD)
-                dispatch(ConversationEvent.TurnRequestFailed(effect.token, TurnFailureReason.INVALID_RESPONSE))
+                terminal(effect.token, ConversationEvent.TurnRequestFailed(effect.token, TurnFailureReason.INVALID_RESPONSE))
             }
             is PortResult.Failure -> {
                 fail(result.reason)
-                dispatch(ConversationEvent.TurnRequestFailed(effect.token, result.reason.toTurnFailure()))
+                terminal(effect.token, ConversationEvent.TurnRequestFailed(effect.token, result.reason.toTurnFailure()))
             }
         }
     }
 
     private suspend fun play(effect: ConversationEffect.PlayReply) {
-        when (val result = environment.playback.play(effect.reply)) {
-            is PortResult.Success -> dispatch(ConversationEvent.ReplyCompleted(effect.token))
+        when (val result = environment.playback.play(effect.token, effect.reply)) {
+            is PortResult.Success -> terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
             is PortResult.Failure -> {
                 fail(result.reason)
-                dispatch(ConversationEvent.ReplyFailed(effect.token, result.reason.toPlaybackFailure()))
+                terminal(effect.token, ConversationEvent.ReplyFailed(effect.token, result.reason.toPlaybackFailure()))
             }
         }
     }
 
     private suspend fun capture(effect: ConversationEffect.CaptureInput) {
-        when (val result = environment.capture.capture(effect.request)) {
-            is PortResult.Success -> dispatch(ConversationEvent.CaptureCompleted(effect.token, result.value))
+        when (val result = environment.capture.capture(effect.token, effect.request)) {
+            is PortResult.Success -> terminal(effect.token, ConversationEvent.CaptureCompleted(effect.token, result.value))
             is PortResult.Failure -> {
                 fail(result.reason)
-                dispatch(ConversationEvent.CaptureFailed(effect.token, result.reason.toCaptureFailure()))
+                terminal(effect.token, ConversationEvent.CaptureFailed(effect.token, result.reason.toCaptureFailure()))
             }
         }
     }
 
     private suspend fun perceive(effect: ConversationEffect.RequestPerception) {
-        when (val result = environment.perception.perceive(effect.request, effect.media)) {
+        val result = try {
+            environment.perception.perceive(effect.token, effect.request, effect.media)
+        } finally {
+            environment.mediaRelease.release(effect.media)
+        }
+        when (result) {
             is PortResult.Success -> try {
-                dispatch(ConversationEvent.PerceptionCompleted(effect.token, PerceptionResultFactory.parse(result.value)))
+                terminal(effect.token, ConversationEvent.PerceptionCompleted(effect.token, PerceptionResultFactory.parse(result.value)))
             } catch (_: ContractViolationException) {
                 fail(RuntimeFailure.PERCEPTION_INVALID_PAYLOAD)
-                dispatch(ConversationEvent.PerceptionFailed(effect.token, PerceptionFailureReason.INVALID_RESPONSE))
+                terminal(effect.token, ConversationEvent.PerceptionFailed(effect.token, PerceptionFailureReason.INVALID_RESPONSE))
             }
             is PortResult.Failure -> {
                 fail(result.reason)
-                dispatch(ConversationEvent.PerceptionFailed(effect.token, result.reason.toPerceptionFailure()))
+                terminal(effect.token, ConversationEvent.PerceptionFailed(effect.token, result.reason.toPerceptionFailure()))
             }
         }
     }
 
     private suspend fun cleanup(effect: ConversationEffect.CleanupSession) {
         configuration = configuration.copy(credential = "")
-        when (val result = environment.cleanup.cleanup(effect.reason)) {
-            is PortResult.Success -> dispatch(ConversationEvent.CleanupSucceeded(effect.token, environment.clock.nowMs()))
-            is PortResult.Failure -> {
-                fail(result.reason)
-                dispatch(ConversationEvent.CleanupFailedTimeout(effect.token, setOf("offline_runtime")))
+        when (val result = environment.cleanup.cleanup(effect.token, effect.reason)) {
+            CleanupResult.Succeeded -> terminal(
+                effect.token,
+                ConversationEvent.CleanupSucceeded(effect.token, environment.clock.nowMs()),
+            )
+            is CleanupResult.TimedOut -> {
+                fail(RuntimeFailure.CLEANUP_TIMEOUT)
+                terminal(effect.token, ConversationEvent.CleanupFailedTimeout(effect.token, result.remainingResourceKinds))
             }
         }
+    }
+
+    private fun terminal(token: EffectToken, event: ConversationEvent) {
+        if (terminalTokens.add(token)) dispatch(event)
     }
 
     private fun fail(reason: RuntimeFailure) {
@@ -288,3 +356,15 @@ private fun ConversationEvent.label(): String = when (this) {
 }
 
 private fun ConversationState.label(): String = "${this::class.simpleName}@${generation.value}"
+
+private fun ConversationState.activeEffectTokens(): Set<EffectToken> = when (this) {
+    is ConversationState.Starting -> session.pendingEffects
+    is ConversationState.RequestingTurn -> session.pendingEffects
+    is ConversationState.Speaking -> session.pendingEffects
+    is ConversationState.SilentReply -> session.pendingEffects
+    is ConversationState.Capturing -> session.pendingEffects
+    is ConversationState.Perceiving -> session.pendingEffects
+    is ConversationState.ClosingCleanup -> setOf(cleanupToken)
+    is ConversationState.Cooldown -> setOf(cooldownToken)
+    is ConversationState.ErrorRecovery, is ConversationState.Idle -> emptySet()
+}

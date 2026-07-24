@@ -17,9 +17,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import ai.deskpara.waterbar.conversation.audio.hasPackagedHotwordModel
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var conversationRuntime: AndroidConversationRuntime
     private val controller: StageController by viewModels()
     private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         controller.onAudioPermissionChanged(granted)
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        conversationRuntime.lifecycleOwnerChanged(this)
         configureWindow()
         controller.bind(lifecycleScope)
         requestAudioPermissionForPackagedModel()
@@ -58,6 +61,11 @@ class MainActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.onBackgrounded()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        conversationRuntime.lifecycleOwnerChanged(null)
+        super.onDestroy()
     }
 
     private fun configureWindow() {

@@ -69,7 +69,8 @@ class StageUiTest {
             context.packageName,
             PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
         ).requestedPermissions.orEmpty()
-        check(Manifest.permission.INTERNET !in requestedPermissions)
+        check(Manifest.permission.INTERNET in requestedPermissions)
+        check(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC == 0)
     }
 
     private fun assertSecure(expected: Boolean) {

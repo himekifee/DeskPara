@@ -4,6 +4,7 @@ import ai.deskpara.waterbar.contracts.CameraInput
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
+import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.HistoryEntry
 import ai.deskpara.waterbar.domain.MediaKind
 import ai.deskpara.waterbar.domain.MediaReference
@@ -97,7 +98,11 @@ class ScriptedTurnPort(capacity: Int = 32) : TurnPort {
     var requests: Int = 0
         private set
 
-    override suspend fun request(history: List<HistoryEntry>, closingRequest: Boolean): PortResult<String> {
+    override suspend fun request(
+        token: EffectToken,
+        history: List<HistoryEntry>,
+        closingRequest: Boolean,
+    ): PortResult<String> {
         requests += 1
         return script.next(PortResult.Failure(RuntimeFailure.MODEL_FAILED))
     }
@@ -108,7 +113,11 @@ class ScriptedPerceptionPort(capacity: Int = 32) : PerceptionPort {
     var requests: Int = 0
         private set
 
-    override suspend fun perceive(request: NextInput, media: List<MediaReference>): PortResult<String> {
+    override suspend fun perceive(
+        token: EffectToken,
+        request: NextInput,
+        media: List<MediaReference>,
+    ): PortResult<String> {
         requests += 1
         return script.next(PortResult.Failure(RuntimeFailure.PERCEPTION_FAILED))
     }
@@ -121,7 +130,7 @@ class FakePlaybackPort : PlaybackPort {
     var stops: Int = 0
         private set
 
-    override suspend fun play(reply: String): PortResult<Unit> {
+    override suspend fun play(token: EffectToken, reply: String): PortResult<Unit> {
         plays += 1
         return script.next(PortResult.Success(Unit))
     }
@@ -137,7 +146,7 @@ class FakeCapturePort : CapturePort {
     var captures: Int = 0
         private set
 
-    override suspend fun capture(request: NextInput): PortResult<CapturePayload> {
+    override suspend fun capture(token: EffectToken, request: NextInput): PortResult<CapturePayload> {
         captures += 1
         val media = buildList {
             if (request.micSeconds > 0) add(MediaReference(MediaKind.AUDIO, "fake://audio.wav"))
@@ -154,12 +163,12 @@ class FakeCapturePort : CapturePort {
 }
 
 class FakeCleanupPort(
-    var result: PortResult<Set<String>> = PortResult.Success(emptySet()),
+    var result: CleanupResult = CleanupResult.Succeeded,
 ) : CleanupPort {
     var cleanups: Int = 0
         private set
 
-    override suspend fun cleanup(reason: CloseReason): PortResult<Set<String>> {
+    override suspend fun cleanup(token: EffectToken, reason: CloseReason): CleanupResult {
         cleanups += 1
         return result
     }

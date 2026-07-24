@@ -7,6 +7,7 @@ import ai.deskpara.waterbar.conversation.PortResult
 import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.conversation.audio.AudioCaptureResult
 import ai.deskpara.waterbar.domain.CapturePayload
+import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.MediaKind
 import ai.deskpara.waterbar.domain.MediaReference
 import java.io.File
@@ -42,7 +43,9 @@ class PrivacyCaptureCoordinator(
 ) : CapturePort {
     private val cameraCaptures = AtomicInteger()
 
-    override suspend fun capture(request: NextInput): PortResult<CapturePayload> = coroutineScope {
+    override suspend fun capture(token: EffectToken, request: NextInput): PortResult<CapturePayload> = capture(request)
+
+    suspend fun capture(request: NextInput): PortResult<CapturePayload> = coroutineScope {
         if (request.requestsCamera() && cameraCaptures.incrementAndGet() > 2) {
             return@coroutineScope PortResult.Failure(RuntimeFailure.CAPTURE_FAILED)
         }

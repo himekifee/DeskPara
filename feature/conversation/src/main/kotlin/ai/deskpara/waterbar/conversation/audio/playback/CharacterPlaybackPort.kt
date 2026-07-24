@@ -7,6 +7,7 @@ import ai.deskpara.waterbar.gateway.tts.TtsGateway
 import ai.deskpara.waterbar.gateway.tts.TtsRequest
 import ai.deskpara.waterbar.gateway.tts.TtsResult
 import ai.deskpara.waterbar.gateway.tts.WavValidation
+import ai.deskpara.waterbar.domain.EffectToken
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -56,7 +57,12 @@ class CharacterPlaybackPort(
     private var activeCompletion: CompletableDeferred<Unit>? = null
     private var stopRequested = false
 
-    override suspend fun play(reply: String): PortResult<Unit> {
+    override suspend fun play(token: EffectToken, reply: String): PortResult<Unit> =
+        play(reply, "${token.generation.value}:${token.turn.value}:${token.effectId.value}")
+
+    suspend fun play(reply: String): PortResult<Unit> = play(reply, effectId())
+
+    private suspend fun play(reply: String, requestId: String): PortResult<Unit> {
         require(reply.isNotBlank() && reply.codePointCount(0, reply.length) in 1..80)
         require('\r' !in reply && '\n' !in reply)
         val completion = CompletableDeferred<Unit>()
@@ -72,7 +78,7 @@ class CharacterPlaybackPort(
             gateActive = true
             mouthCycle.setSpeaking(true)
             mouthActive = true
-            val live = when (val result = tts.synthesize(TtsRequest(reply, effectId()))) {
+            val live = when (val result = tts.synthesize(TtsRequest(reply, requestId))) {
                 is TtsResult.Success -> result.wav
                 is TtsResult.Failure -> null
             }

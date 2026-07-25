@@ -28,7 +28,7 @@ class ConversationReducerFailureTest {
     }
 
     @Test
-    fun `first turn failure uses opening fallback while later failure closes with a named water`() {
+    fun `first turn failure uses opening fallback while later failure closes`() {
         var requesting = requestFirstTurn()
         var transition = ConversationReducer.reduce(
             requesting,
@@ -36,7 +36,6 @@ class ConversationReducerFailureTest {
         )
         val opening = transition.state as ConversationState.Speaking
         assertFalse(opening.response.end)
-        assertEquals(null, opening.response.drinkName)
 
         val capture = ConversationReducer.reduce(opening, ConversationEvent.ReplyFailed(opening.playbackToken, PlaybackFailureReason.PLAYER_ERROR))
             .state as ConversationState.Capturing
@@ -57,7 +56,6 @@ class ConversationReducerFailureTest {
         )
         val terminal = transition.state as ConversationState.Speaking
         assertTrue(terminal.response.end)
-        assertTrue(terminal.response.drinkName!!.endsWith("水"))
     }
 
     @Test
@@ -221,7 +219,7 @@ class ConversationReducerFailureTest {
 
     private companion object {
         val nonterminal = TurnResponseFactory.parse(
-            """{"reply":"再说一点，我听着。","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":4,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}""",
+            """{"reply":"再说一点，我听着。","mood":"neutral","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":4,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}""",
         )
         val observation = PerceptionResultFactory.parse(
             """{"status":"ok","observation":"用户继续讲述当前感受。","confidence":0.8}""",

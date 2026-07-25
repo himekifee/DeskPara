@@ -7,7 +7,6 @@ import ai.deskpara.waterbar.contracts.TurnResponse
 
 object ConversationReducer {
     fun reduce(state: ConversationState, event: ConversationEvent): Transition = when (event) {
-        is ConversationEvent.QuietModeChanged -> quietModeChanged(state, event.enabled)
         ConversationEvent.UserCancelled -> cancel(state, CloseReason.USER_CANCELLED)
         ConversationEvent.LifecycleStopped -> cancel(state, CloseReason.LIFECYCLE_STOPPED)
         is ConversationEvent.SessionTimedOut -> sessionTimedOut(state, event)
@@ -20,6 +19,7 @@ object ConversationReducer {
         is ConversationState.RequestingTurn -> reduceRequesting(state, event)
         is ConversationState.Speaking -> reduceSpeaking(state, event)
         is ConversationState.SilentReply -> reduceSilent(state, event)
+        is ConversationState.PlayingMagicAudio -> reduceMagicAudio(state, event)
         is ConversationState.Capturing -> reduceCapturing(state, event)
         is ConversationState.Perceiving -> reducePerceiving(state, event)
         is ConversationState.ClosingCleanup -> reduceCleanup(state, event)
@@ -37,7 +37,6 @@ object ConversationReducer {
                 ConversationState.ErrorRecovery(
                     generation = state.generation,
                     remainingResourceKinds = event.remainingResourceKinds,
-                    quietMode = state.quietMode,
                 ),
             )
         }
@@ -58,7 +57,6 @@ object ConversationReducer {
             timeoutToken = timeoutToken,
             cameraCaptures = 0,
             closingOpportunityUsed = false,
-            quietMode = state.quietMode,
             history = emptyList(),
             media = emptyList(),
         )
@@ -106,21 +104,22 @@ object ConversationReducer {
                 reply = response.reply,
                 mood = response.mood,
                 ended = response.end,
-                drinkName = response.drinkName,
+                earAction = response.earAction,
+                magicAudio = response.magicAudio,
             ),
         )
-        return if (session.quietMode || !response.speak) {
+        return if (!response.speak) {
             val (updated, token) = issue(session)
             val duration = (response.reply.codePointCount(0, response.reply.length) * 80L).coerceIn(1_200L, 6_000L)
             Transition(
                 ConversationState.SilentReply(updated, response, token),
-                listOf(ConversationEffect.WaitSilentReply(token, duration)),
+                listOf(ConversationEffect.WaitSilentReply(token, duration, response.earAction)),
             )
         } else {
             val (updated, token) = issue(session)
             Transition(
                 ConversationState.Speaking(updated, response, token),
-                listOf(ConversationEffect.PlayReply(token, response.reply)),
+                listOf(ConversationEffect.PlayReply(token, response.reply, response.earAction)),
             )
         }
     }
@@ -147,6 +146,36 @@ object ConversationReducer {
 
     private fun afterReply(session: ActiveSession, response: TurnResponse): Transition {
         if (response.end) return beginCleanup(session, CloseReason.COMPLETED)
+        response.magicAudio?.let { audio ->
+            val (updated, token) = issue(session)
+            return Transition(
+                ConversationState.PlayingMagicAudio(updated, response, token),
+                listOf(ConversationEffect.PlayMagicAudio(token, audio)),
+            )
+        }
+        return captureAfterReply(session, response)
+    }
+
+    private fun reduceMagicAudio(
+        state: ConversationState.PlayingMagicAudio,
+        event: ConversationEvent,
+    ): Transition = when (event) {
+        is ConversationEvent.MagicAudioCompleted -> ifAccepted(
+            state,
+            state.session,
+            state.playbackToken,
+            event.token,
+        ) { session -> captureAfterReply(session, state.response) }
+        is ConversationEvent.MagicAudioFailed -> ifAccepted(
+            state,
+            state.session,
+            state.playbackToken,
+            event.token,
+        ) { session -> closeAfterFailedObservation(session, "magic_audio_${event.reason.name.lowercase()}") }
+        else -> unchanged(state)
+    }
+
+    private fun captureAfterReply(session: ActiveSession, response: TurnResponse): Transition {
         val request = checkNotNull(response.nextInput)
         if (session.turn.value >= DomainModule.MAX_TURNS ||
             (request.requestsCamera() && session.cameraCaptures >= DomainModule.MAX_CAMERA_CAPTURES)
@@ -225,7 +254,7 @@ object ConversationReducer {
             val token = EffectToken(state.generation, state.cleanupToken.turn, EffectId(state.cleanupToken.effectId.value + 1))
             val untilMs = event.nowMs + DomainModule.COOLDOWN_DURATION_MS
             Transition(
-                ConversationState.Cooldown(state.generation, untilMs, token, state.quietMode),
+                ConversationState.Cooldown(state.generation, untilMs, token),
                 listOf(ConversationEffect.ScheduleCooldown(token, untilMs)),
             )
         } else {
@@ -236,7 +265,6 @@ object ConversationReducer {
                 ConversationState.ErrorRecovery(
                     state.generation,
                     event.remainingResourceKinds,
-                    state.quietMode,
                     nextEffectId = state.cleanupToken.effectId.value + 1,
                 ),
             )
@@ -248,7 +276,7 @@ object ConversationReducer {
 
     private fun reduceCooldown(state: ConversationState.Cooldown, event: ConversationEvent): Transition = when (event) {
         is ConversationEvent.CooldownElapsed -> if (event.token == state.cooldownToken && event.nowMs >= state.untilMs) {
-            Transition(ConversationState.Idle(state.generation, state.quietMode, hotwordArmed = true))
+            Transition(ConversationState.Idle(state.generation, hotwordArmed = true))
         } else {
             unchanged(state)
         }
@@ -263,34 +291,11 @@ object ConversationReducer {
                     state.generation,
                     CloseReason.CLEANUP_RECOVERY,
                     token,
-                    state.quietMode,
                 ),
                 listOf(ConversationEffect.CleanupSession(token, CloseReason.CLEANUP_RECOVERY)),
             )
         }
         else -> unchanged(state)
-    }
-
-    private fun quietModeChanged(state: ConversationState, enabled: Boolean): Transition = when (state) {
-        is ConversationState.Idle -> Transition(state.copy(quietMode = enabled))
-        is ConversationState.Starting -> Transition(state.copy(session = state.session.copy(quietMode = enabled)))
-        is ConversationState.RequestingTurn -> Transition(state.copy(session = state.session.copy(quietMode = enabled)))
-        is ConversationState.Capturing -> Transition(state.copy(session = state.session.copy(quietMode = enabled)))
-        is ConversationState.Perceiving -> Transition(state.copy(session = state.session.copy(quietMode = enabled)))
-        is ConversationState.SilentReply -> Transition(state.copy(session = state.session.copy(quietMode = enabled)))
-        is ConversationState.Speaking -> if (!enabled) {
-            Transition(state.copy(session = state.session.copy(quietMode = false)))
-        } else {
-            val withoutPlayback = consume(state.session, state.playbackToken).copy(quietMode = true)
-            val (updated, token) = issue(withoutPlayback)
-            Transition(
-                ConversationState.SilentReply(updated, state.response, token),
-                listOf(ConversationEffect.StopPlaybackAndComplete(token)),
-            )
-        }
-        is ConversationState.ClosingCleanup -> Transition(state.copy(quietMode = enabled))
-        is ConversationState.Cooldown -> Transition(state.copy(quietMode = enabled))
-        is ConversationState.ErrorRecovery -> Transition(state.copy(quietMode = enabled))
     }
 
     private fun cancel(state: ConversationState, reason: CloseReason): Transition = when (state) {
@@ -302,6 +307,7 @@ object ConversationReducer {
         is ConversationState.RequestingTurn -> beginCleanup(state.session, reason)
         is ConversationState.Speaking -> beginCleanup(state.session, reason)
         is ConversationState.SilentReply -> beginCleanup(state.session, reason)
+        is ConversationState.PlayingMagicAudio -> beginCleanup(state.session, reason)
         is ConversationState.Capturing -> beginCleanup(state.session, reason)
         is ConversationState.Perceiving -> beginCleanup(state.session, reason)
     }
@@ -322,7 +328,7 @@ object ConversationReducer {
         val generation = session.generation.next()
         val token = EffectToken(generation, session.turn, EffectId(session.nextEffectId))
         return Transition(
-            ConversationState.ClosingCleanup(generation, reason, token, session.quietMode),
+            ConversationState.ClosingCleanup(generation, reason, token),
             listOf(ConversationEffect.CleanupSession(token, reason)),
         )
     }
@@ -373,6 +379,7 @@ object ConversationReducer {
         is ConversationState.RequestingTurn -> session
         is ConversationState.Speaking -> session
         is ConversationState.SilentReply -> session
+        is ConversationState.PlayingMagicAudio -> session
         is ConversationState.Capturing -> session
         is ConversationState.Perceiving -> session
         else -> null
@@ -394,6 +401,7 @@ object ConversationInvariants {
             is ConversationState.RequestingTurn -> require(state.session.accepts(state.requestToken))
             is ConversationState.Speaking -> require(state.session.accepts(state.playbackToken))
             is ConversationState.SilentReply -> require(state.session.accepts(state.dwellToken))
+            is ConversationState.PlayingMagicAudio -> require(state.session.accepts(state.playbackToken))
             is ConversationState.Capturing -> {
                 require(state.session.accepts(state.captureToken))
                 require(state.session.cameraCaptures <= DomainModule.MAX_CAMERA_CAPTURES)

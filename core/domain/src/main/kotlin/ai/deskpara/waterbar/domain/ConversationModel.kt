@@ -1,6 +1,8 @@
 package ai.deskpara.waterbar.domain
 
 import ai.deskpara.waterbar.contracts.CameraInput
+import ai.deskpara.waterbar.contracts.EarAction
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.contracts.Mood
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.contracts.PerceptionResult
@@ -76,7 +78,8 @@ sealed interface HistoryEntry {
         val reply: String,
         val mood: Mood,
         val ended: Boolean,
-        val drinkName: String?,
+        val earAction: EarAction?,
+        val magicAudio: MagicAudio?,
     ) : HistoryEntry
 
     data class Observation(
@@ -97,7 +100,6 @@ data class ActiveSession internal constructor(
     val timeoutToken: EffectToken,
     val cameraCaptures: Int,
     val closingOpportunityUsed: Boolean,
-    val quietMode: Boolean,
     val history: List<HistoryEntry>,
     val media: List<MediaReference>,
 ) {
@@ -118,7 +120,6 @@ sealed interface ConversationState {
 
     data class Idle(
         override val generation: SessionGeneration = SessionGeneration(0),
-        val quietMode: Boolean = false,
         val hotwordArmed: Boolean = true,
     ) : ConversationState
 
@@ -154,6 +155,14 @@ sealed interface ConversationState {
         override val generation: SessionGeneration = session.generation
     }
 
+    data class PlayingMagicAudio(
+        val session: ActiveSession,
+        val response: TurnResponse,
+        val playbackToken: EffectToken,
+    ) : ConversationState {
+        override val generation: SessionGeneration = session.generation
+    }
+
     data class Capturing(
         val session: ActiveSession,
         val request: NextInput,
@@ -170,25 +179,22 @@ sealed interface ConversationState {
         override val generation: SessionGeneration = session.generation
     }
 
-    /** This state deliberately contains no history, reply, water name, prompt, or media reference. */
+    /** This state deliberately contains no history, reply, prompt, or media reference. */
     data class ClosingCleanup(
         override val generation: SessionGeneration,
         val reason: CloseReason,
         val cleanupToken: EffectToken,
-        val quietMode: Boolean,
     ) : ConversationState
 
     data class Cooldown(
         override val generation: SessionGeneration,
         val untilMs: Long,
         val cooldownToken: EffectToken,
-        val quietMode: Boolean,
     ) : ConversationState
 
     data class ErrorRecovery(
         override val generation: SessionGeneration,
         val remainingResourceKinds: Set<String>,
-        val quietMode: Boolean,
         val nextEffectId: Long = 1,
     ) : ConversationState
 }
@@ -202,6 +208,8 @@ sealed interface ConversationEvent {
     data class TurnRequestFailed(val token: EffectToken, val reason: TurnFailureReason) : ConversationEvent
     data class ReplyCompleted(val token: EffectToken) : ConversationEvent
     data class ReplyFailed(val token: EffectToken, val reason: PlaybackFailureReason) : ConversationEvent
+    data class MagicAudioCompleted(val token: EffectToken) : ConversationEvent
+    data class MagicAudioFailed(val token: EffectToken, val reason: PlaybackFailureReason) : ConversationEvent
     data class CaptureCompleted(val token: EffectToken, val payload: CapturePayload) : ConversationEvent
     data class CaptureFailed(val token: EffectToken, val reason: CaptureFailureReason) : ConversationEvent
     data class PerceptionCompleted(val token: EffectToken, val result: PerceptionResult) : ConversationEvent
@@ -212,7 +220,6 @@ sealed interface ConversationEvent {
     data class CleanupFailedTimeout(val token: EffectToken, val remainingResourceKinds: Set<String>) : ConversationEvent
     data class StartupRecoveryRequired(val remainingResourceKinds: Set<String>) : ConversationEvent
     data object RecoveryRequested : ConversationEvent
-    data class QuietModeChanged(val enabled: Boolean) : ConversationEvent
     data object UserCancelled : ConversationEvent
     data object LifecycleStopped : ConversationEvent
     data class DockFailed(val reason: DockFailureReason) : ConversationEvent
@@ -230,9 +237,20 @@ sealed interface ConversationEffect {
         val closingRequest: Boolean,
     ) : ConversationEffect
 
-    data class PlayReply(override val token: EffectToken, val reply: String) : ConversationEffect
-    data class WaitSilentReply(override val token: EffectToken, val durationMs: Long) : ConversationEffect
-    data class StopPlaybackAndComplete(override val token: EffectToken) : ConversationEffect
+    data class PlayReply(
+        override val token: EffectToken,
+        val reply: String,
+        val earAction: EarAction?,
+    ) : ConversationEffect
+    data class WaitSilentReply(
+        override val token: EffectToken,
+        val durationMs: Long,
+        val earAction: EarAction?,
+    ) : ConversationEffect
+    data class PlayMagicAudio(
+        override val token: EffectToken,
+        val audio: MagicAudio,
+    ) : ConversationEffect
     data class CaptureInput(override val token: EffectToken, val request: NextInput) : ConversationEffect
     data class RequestPerception(
         override val token: EffectToken,

@@ -1,6 +1,7 @@
 package ai.deskpara.waterbar.domain
 
 import ai.deskpara.waterbar.contracts.PerceptionResultFactory
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.contracts.TurnResponse
 import ai.deskpara.waterbar.contracts.TurnResponseFactory
 import kotlin.random.Random
@@ -61,7 +62,7 @@ class ConversationReducerTest {
         val cleanup = assertInstanceOf(ConversationState.ClosingCleanup::class.java, transition.state)
         assertEquals(CloseReason.COMPLETED, cleanup.reason)
         assertEquals(
-            setOf("generation", "reason", "cleanupToken", "quietMode"),
+            setOf("generation", "reason", "cleanupToken"),
             cleanup::class.java.declaredFields.map { it.name }.filterNot { it.startsWith("$") }.toSet(),
         )
 
@@ -152,7 +153,6 @@ class ConversationReducerTest {
         ).state
         val forcedTerminal = state as ConversationState.Speaking
         assertTrue(forcedTerminal.response.end)
-        assertEquals("缓冲充电水", forcedTerminal.response.drinkName)
 
         state = ConversationReducer.reduce(
             forcedTerminal,
@@ -163,15 +163,25 @@ class ConversationReducerTest {
     }
 
     @Test
-    fun `quiet mode stops active playback and stale player callback cannot advance`() {
-        val speaking = advanceToSpeaking(audioTurn)
-        val oldToken = speaking.playbackToken
-        val quiet = ConversationReducer.reduce(speaking, ConversationEvent.QuietModeChanged(true))
-        val silent = quiet.state as ConversationState.SilentReply
-        assertTrue(silent.session.quietMode)
-        assertTrue(quiet.effects.single() is ConversationEffect.StopPlaybackAndComplete)
+    fun `speak false waits silently before advancing to capture`() {
+        val silentTurn = TurnResponseFactory.parse(
+            """{"reply":"小声说，我在听。","mood":"quiet","end":false,"speak":false,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":3,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}""",
+        )
+        val starting = ConversationReducer.reduce(
+            ConversationState.Idle(),
+            ConversationEvent.ScreenStartRequested(0),
+        ).state as ConversationState.Starting
+        val requesting = ConversationReducer.reduce(
+            starting,
+            ConversationEvent.SessionPrepared(starting.prepareToken),
+        ).state as ConversationState.RequestingTurn
+        val presentation = ConversationReducer.reduce(
+            requesting,
+            ConversationEvent.TurnResponseReceived(requesting.requestToken, silentTurn),
+        )
+        val silent = presentation.state as ConversationState.SilentReply
+        assertTrue(presentation.effects.single() is ConversationEffect.WaitSilentReply)
 
-        assertEquals(silent, ConversationReducer.reduce(silent, ConversationEvent.ReplyCompleted(oldToken)).state)
         val afterStop = ConversationReducer.reduce(silent, ConversationEvent.ReplyCompleted(silent.dwellToken)).state
         assertInstanceOf(ConversationState.Capturing::class.java, afterStop)
     }
@@ -179,7 +189,7 @@ class ConversationReducerTest {
     @Test
     fun `partial combined capture becomes one failed observation without recapture`() {
         val combined = TurnResponseFactory.parse(
-            """{"reply":"让我听听也看看。","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":3,"camera":"video","camera_seconds":2,"prompt":"描述声音和动作。"}}""",
+            """{"reply":"让我听听也看看。","mood":"neutral","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":3,"camera":"video","camera_seconds":2,"prompt":"描述声音和动作。"}}""",
         )
         val capture = advanceToCapture(combined)
         val result = ConversationReducer.reduce(
@@ -192,10 +202,32 @@ class ConversationReducerTest {
     }
 
     @Test
+    fun `magic audio plays after reply and before combined observation capture`() {
+        val magicTurn = TurnResponseFactory.parse(
+            """{"reply":"跟着我念第一句。","mood":"happy","end":false,"speak":true,"ear_action":null,"magic_audio":"moemoe","next_input":{"mic_seconds":3,"camera":"video","camera_seconds":3,"prompt":"判断用户是否跟念 moemoe。"}}""",
+        )
+        val speaking = advanceToSpeaking(magicTurn)
+        val cue = ConversationReducer.reduce(
+            speaking,
+            ConversationEvent.ReplyCompleted(speaking.playbackToken),
+        )
+        val playing = assertInstanceOf(ConversationState.PlayingMagicAudio::class.java, cue.state)
+        val effect = assertInstanceOf(ConversationEffect.PlayMagicAudio::class.java, cue.effects.single())
+        assertEquals(MagicAudio.MOEMOE, effect.audio)
+
+        val capture = ConversationReducer.reduce(
+            playing,
+            ConversationEvent.MagicAudioCompleted(playing.playbackToken),
+        ).state as ConversationState.Capturing
+        assertEquals(3, capture.request.micSeconds)
+        assertEquals("VIDEO", capture.request.camera.name)
+    }
+
+    @Test
     fun `ten thousand seeded traces preserve invariants and converge through cleanup`() {
         repeat(10_000) { seed ->
             val random = Random(seed)
-            var state: ConversationState = ConversationState.Idle(quietMode = random.nextBoolean())
+            var state: ConversationState = ConversationState.Idle()
             state = ConversationReducer.reduce(state, ConversationEvent.HotwordDetected(seed.toLong())).state
 
             repeat(24) {
@@ -210,6 +242,7 @@ class ConversationReducerTest {
                 state is ConversationState.RequestingTurn ||
                 state is ConversationState.Speaking ||
                 state is ConversationState.SilentReply ||
+                state is ConversationState.PlayingMagicAudio ||
                 state is ConversationState.Capturing ||
                 state is ConversationState.Perceiving
             ) {
@@ -234,6 +267,7 @@ class ConversationReducerTest {
         )
         is ConversationState.Speaking -> ConversationEvent.ReplyCompleted(state.playbackToken)
         is ConversationState.SilentReply -> ConversationEvent.ReplyCompleted(state.dwellToken)
+        is ConversationState.PlayingMagicAudio -> ConversationEvent.MagicAudioCompleted(state.playbackToken)
         is ConversationState.Capturing -> ConversationEvent.CaptureCompleted(state.captureToken, payloadFor(state))
         is ConversationState.Perceiving -> ConversationEvent.PerceptionCompleted(state.perceptionToken, perception)
         is ConversationState.ClosingCleanup -> ConversationEvent.CleanupSucceeded(state.cleanupToken, seed.toLong())
@@ -285,10 +319,10 @@ class ConversationReducerTest {
 
     private companion object {
         val audioTurn = TurnResponseFactory.parse(
-            """{"reply":"说吧，我听着呢。","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":12,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}""",
+            """{"reply":"说吧，我听着呢。","mood":"neutral","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":12,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}""",
         )
         val terminalTurn = TurnResponseFactory.parse(
-            """{"reply":"行啦，喝一口再走。","mood":"happy","end":true,"drink_name":"今日胜利水","speak":true,"next_input":null}""",
+            """{"reply":"行啦，喝一口再走。","mood":"happy","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}""",
         )
         val perception = PerceptionResultFactory.parse(
             """{"status":"ok","observation":"用户说今天完成了重要工作。","confidence":0.92}""",

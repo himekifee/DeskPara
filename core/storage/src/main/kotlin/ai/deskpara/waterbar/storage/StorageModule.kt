@@ -41,4 +41,9 @@ object StorageProviders {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             produceFile = { context.noBackupFilesDir.resolve("operator-settings.preferences_pb") },
         )
+
+    @Provides
+    @Singleton
+    fun provideCredentialRepository(@ApplicationContext context: Context): CredentialRepository =
+        FileCredentialRepository(context.noBackupFilesDir.resolve("service-credentials.v1"))
 }

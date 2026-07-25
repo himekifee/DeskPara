@@ -32,7 +32,6 @@ class OperatorSettingsRepositoryTest {
             ttsUrl = "https://voice.example.test/tts",
             earDevice = "Ears West",
             directionDevice = "Dock East",
-            quietMode = true,
             hotwordThreshold = 0.72f,
         )
         first.save(expected)
@@ -56,6 +55,16 @@ class OperatorSettingsRepositoryTest {
         dataStoreScope.cancel()
         assertThrows(IllegalArgumentException::class.java) {
             OperatorSettings(modelBaseUrl = "https://example.test/v1?token=secret")
+        }
+        listOf(
+            "https://EXAMPLE.test/v1",
+            "https://example.test.:443/v1",
+            "https://example.test:443/v1",
+            "https://example.test/v1/%2e%2e/secret",
+            "https://example.test/v1//chat",
+            "https://user@example.test/v1",
+        ).forEach { endpoint ->
+            assertThrows(IllegalArgumentException::class.java) { OperatorSettings(modelBaseUrl = endpoint) }
         }
         assertThrows(IllegalArgumentException::class.java) { OperatorSettings(schemaVersion = 0) }
     }

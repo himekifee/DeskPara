@@ -3,7 +3,6 @@ package ai.deskpara.waterbar.storage
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -36,10 +35,10 @@ class DataStoreOperatorSettingsRepository @Inject constructor(
             preferences[Keys.MODE] = settings.mode.name
             preferences[Keys.MODEL_BASE_URL] = settings.modelBaseUrl
             preferences[Keys.MODEL_ID] = settings.modelId
+            preferences[Keys.PERCEPTION_MODEL_ID] = settings.perceptionModelId
             preferences[Keys.TTS_URL] = settings.ttsUrl
             preferences[Keys.EAR_DEVICE] = settings.earDevice
             preferences[Keys.DIRECTION_DEVICE] = settings.directionDevice
-            preferences[Keys.QUIET_MODE] = settings.quietMode
             preferences[Keys.HOTWORD_THRESHOLD] = settings.hotwordThreshold
         }
     }
@@ -64,13 +63,13 @@ private fun decodeOrDefault(preferences: Preferences): OperatorSettings = runCat
     val version = preferences[Keys.SCHEMA_VERSION] ?: CURRENT_SCHEMA_VERSION
     require(version <= CURRENT_SCHEMA_VERSION)
     OperatorSettings(
-        mode = preferences[Keys.MODE]?.let(StoredRuntimeMode::valueOf) ?: StoredRuntimeMode.OFFLINE,
+        mode = preferences[Keys.MODE]?.let(StoredRuntimeMode::valueOf) ?: StoredRuntimeMode.LIVE,
         modelBaseUrl = preferences[Keys.MODEL_BASE_URL] ?: DEFAULT_MODEL_BASE_URL,
         modelId = preferences[Keys.MODEL_ID] ?: DEFAULT_MODEL_ID,
+        perceptionModelId = preferences[Keys.PERCEPTION_MODEL_ID] ?: DEFAULT_PERCEPTION_MODEL_ID,
         ttsUrl = preferences[Keys.TTS_URL] ?: DEFAULT_TTS_URL,
         earDevice = preferences[Keys.EAR_DEVICE] ?: DEFAULT_EAR_DEVICE,
         directionDevice = preferences[Keys.DIRECTION_DEVICE].orEmpty(),
-        quietMode = preferences[Keys.QUIET_MODE] ?: false,
         hotwordThreshold = preferences[Keys.HOTWORD_THRESHOLD] ?: DEFAULT_HOTWORD_THRESHOLD,
     )
 }.getOrDefault(OperatorSettings())
@@ -80,9 +79,9 @@ internal object Keys {
     val MODE = stringPreferencesKey("runtime_mode")
     val MODEL_BASE_URL = stringPreferencesKey("model_base_url")
     val MODEL_ID = stringPreferencesKey("model_id")
+    val PERCEPTION_MODEL_ID = stringPreferencesKey("perception_model_id")
     val TTS_URL = stringPreferencesKey("tts_url")
     val EAR_DEVICE = stringPreferencesKey("ear_device")
     val DIRECTION_DEVICE = stringPreferencesKey("direction_device")
-    val QUIET_MODE = booleanPreferencesKey("quiet_mode")
     val HOTWORD_THRESHOLD = floatPreferencesKey("hotword_threshold")
 }

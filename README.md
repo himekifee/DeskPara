@@ -52,6 +52,8 @@
 - [发布基线](docs/release/foundation.md)、[发布 SOP](docs/release/release-sop.md)、[外部验收状态](docs/release/external-qualification-status.md)
 - [设备安全策略](docs/security/appliance-security-policy.md)
 
+- [底座结构设计](hardware/dock/design/README.md) — STL 打印件、SolidWorks 源文件与渲染图
+
 ## 隐私与公共空间规范
 
 设备面向办公室茶水间、图书馆休息区等公共/半公共空间：本地 hotword 路径默认完全禁用，唯一用户入口是屏幕长按；采集的临时音视频按代际安全清理，会话结束即回到剪影待机。详见 Master Plan 第 12 章与安全策略文档。

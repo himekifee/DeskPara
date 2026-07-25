@@ -39,6 +39,10 @@
 
 质量与发布门槛由 CI 固定执行；QA 脚本位于 `scripts/qa/`（契约校验、服务向量生成、备份策略等）。
 
+## 演示视频
+
+- [demo-1.mp4](docs/demo/demo-1.mp4) — 端到端演示录像（长按激活、JSON 对话、萌萌魔法与猫耳联动）
+
 ## 文档索引
 
 - [产品总体规划（Master Plan）](docs/AI_WATER_BAR_MASTER_PLAN.md) — 产品定义、状态机、交互规范、时间线

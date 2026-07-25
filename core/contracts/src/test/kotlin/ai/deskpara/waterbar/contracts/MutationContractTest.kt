@@ -8,7 +8,6 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
@@ -45,14 +44,8 @@ class MutationContractTest {
             MutationKind.MISSING_REPLY -> uniqueTurn.without("reply", kind)
             MutationKind.COERCED_END -> uniqueTurn.mutate("end", JsonPrimitive("false"), kind)
             MutationKind.ILLEGAL_MOOD -> uniqueTurn.mutate("mood", JsonPrimitive("mood_${index}"), kind)
-            MutationKind.MULTILINE_REPLY -> uniqueTurn.mutate("reply", JsonPrimitive("第一句。\n第二句。"), kind)
-            MutationKind.MISSING_TERMINAL_NAME -> uniqueTurn.replaceMany(
-                "reply" to JsonPrimitive("今天先到这里，样本${index}。"),
-                "end" to JsonPrimitive(true),
-                "drink_name" to JsonNull,
-                "next_input" to JsonNull,
-                kind = kind,
-            )
+            MutationKind.COERCED_REPLY -> uniqueTurn.mutate("reply", JsonPrimitive(index), kind)
+            MutationKind.LEGACY_DRINK_NAME -> uniqueTurn.mutate("drink_name", JsonPrimitive("旧字段"), kind)
             MutationKind.IDLE_NONTERMINAL -> uniqueTurn.mutate(
                 "next_input",
                 JsonObject(
@@ -71,7 +64,7 @@ class MutationContractTest {
                     mapOf(
                         "mic_seconds" to JsonPrimitive(0),
                         "camera" to JsonPrimitive("video"),
-                        "camera_seconds" to JsonPrimitive(4 + index % 10),
+                        "camera_seconds" to JsonPrimitive(11 + index % 10),
                         "prompt" to JsonPrimitive("判断动作样本${index}。"),
                     ),
                 ),
@@ -169,8 +162,8 @@ class MutationContractTest {
         MISSING_REPLY(Contract.TURN, "exact_keys"),
         COERCED_END(Contract.TURN, "end_type"),
         ILLEGAL_MOOD(Contract.TURN, "invalid_json"),
-        MULTILINE_REPLY(Contract.TURN, "reply_line"),
-        MISSING_TERMINAL_NAME(Contract.TURN, "terminal_drink_name"),
+        COERCED_REPLY(Contract.TURN, "reply_type"),
+        LEGACY_DRINK_NAME(Contract.TURN, "exact_keys"),
         IDLE_NONTERMINAL(Contract.TURN, "nonterminal_sensor"),
         ILLEGAL_VIDEO_DURATION(Contract.TURN, "camera_seconds"),
         PROMPT_INJECTION(Contract.TURN, "prompt_content"),
@@ -183,7 +176,7 @@ class MutationContractTest {
     private companion object {
         const val MUTATION_COUNT = 2_048
         const val VALID_TURN =
-            "{\"reply\":\"喂，说说今天怎么了？\",\"mood\":\"neutral\",\"end\":false,\"drink_name\":null,\"speak\":true,\"next_input\":{\"mic_seconds\":12,\"camera\":\"off\",\"camera_seconds\":0,\"prompt\":\"转写用户原话。\"}}"
+            "{\"reply\":\"喂，说说今天怎么了？\",\"mood\":\"neutral\",\"end\":false,\"speak\":true,\"ear_action\":null,\"magic_audio\":null,\"next_input\":{\"mic_seconds\":12,\"camera\":\"off\",\"camera_seconds\":0,\"prompt\":\"转写用户原话。\"}}"
         const val VALID_PERCEPTION =
             "{\"status\":\"ok\",\"observation\":\"用户说今天很累。\",\"confidence\":0.9}"
     }

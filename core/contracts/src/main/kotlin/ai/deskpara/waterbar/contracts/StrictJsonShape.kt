@@ -16,8 +16,9 @@ internal object StrictJsonShape {
         root.requireString("reply", TURN_CONTRACT)
         root.requireString("mood", TURN_CONTRACT)
         root.requireBoolean("end", TURN_CONTRACT)
-        root.requireNullableString("drink_name", TURN_CONTRACT)
         root.requireBoolean("speak", TURN_CONTRACT)
+        root.requireNullableString("ear_action", TURN_CONTRACT)
+        root.requireNullableString("magic_audio", TURN_CONTRACT)
         val nextInput = root.getValue("next_input")
         if (nextInput !== JsonNull) {
             val nextInputObject = nextInput as? JsonObject
@@ -86,7 +87,7 @@ internal object StrictJsonShape {
         }
     }
 
-    private val TURN_KEYS = setOf("reply", "mood", "end", "drink_name", "speak", "next_input")
+    private val TURN_KEYS = setOf("reply", "mood", "end", "speak", "ear_action", "magic_audio", "next_input")
     private val NEXT_INPUT_KEYS = setOf("mic_seconds", "camera", "camera_seconds", "prompt")
     private val PERCEPTION_KEYS = setOf("status", "observation", "confidence")
     private const val TURN_CONTRACT = "turn_response_v1"

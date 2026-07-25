@@ -1,1 +1,1 @@
-{"drink_name":null,"end":false,"mood":"confused","next_input":{"camera":"image","camera_seconds":0,"mic_seconds":0,"prompt":"判断画面中是否能清晰看到手写待办列表，只描述可见内容。"},"reply":"给我看一眼你的待办列表。","speak":true}
+{"end":false,"mood":"confused","ear_action":null,"magic_audio":null,"next_input":{"camera":"image","camera_seconds":0,"mic_seconds":0,"prompt":"判断画面中是否能清晰看到手写待办列表，只描述可见内容。"},"reply":"给我看一眼你的待办列表。","speak":true}

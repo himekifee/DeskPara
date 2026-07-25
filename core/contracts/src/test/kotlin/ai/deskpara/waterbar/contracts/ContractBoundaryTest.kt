@@ -10,7 +10,19 @@ class ContractBoundaryTest {
         val turn = TurnResponseFactory.parse(Fixtures.firstTurn)
 
         turn.mood shouldBe Mood.ANNOYED_CUTE
+        turn.earAction shouldBe null
         turn.nextInput?.micSeconds shouldBe 12
+    }
+
+    @Test
+    fun `ear action accepts only catalog ids or null`() {
+        EarAction.entries.forEach { action ->
+            TurnResponseFactory.parse(
+                Fixtures.firstTurn.replace("\"ear_action\":null", "\"ear_action\":\"${action.name.lowercase()}\""),
+            ).earAction shouldBe action
+        }
+        shouldRejectTurn(Fixtures.firstTurn.replace("\"ear_action\":null", "\"ear_action\":\"wave\""))
+        shouldRejectTurn(Fixtures.firstTurn.replace("\"ear_action\":null", "\"ear_action\":123"))
     }
 
     @Test
@@ -46,34 +58,33 @@ class ContractBoundaryTest {
     }
 
     @Test
-    fun `reply must be one bounded sentence`() {
-        shouldRejectTurn(Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "   "))
-        shouldRejectTurn(Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句。第二句。"))
-        shouldRejectTurn(Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句.第二句."))
-        shouldRejectTurn(Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句。\n第二句。"))
+    fun `reply accepts any string content`() {
         TurnResponseFactory.parse(
-            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "水".repeat(80)),
-        ).reply.codePointLength() shouldBe 80
-        shouldRejectTurn(Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "水".repeat(81)))
+            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "   "),
+        ).reply shouldBe "   "
         TurnResponseFactory.parse(
-            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "只有一句."),
-        ).reply shouldBe "只有一句."
+            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句。第二句。"),
+        ).reply shouldBe "第一句。第二句。"
         TurnResponseFactory.parse(
-            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "只有一句。"),
-        ).reply shouldBe "只有一句。"
+            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句.第二句."),
+        ).reply shouldBe "第一句.第二句."
+        TurnResponseFactory.parse(
+            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "第一句。\\n第二句。"),
+        ).reply shouldBe "第一句。\n第二句。"
+        TurnResponseFactory.parse(
+            Fixtures.firstTurn.replace("喂，今天又是谁把你电量吸干了？", "水".repeat(81)),
+        ).reply shouldBe "水".repeat(81)
     }
 
     @Test
-    fun `terminal model response requires a valid Chinese water name`() {
-        shouldRejectTurn(Fixtures.terminalTurn.replace("会议退散水", "水"))
-        shouldRejectTurn(Fixtures.terminalTurn.replace("会议退散水", "Meeting水"))
-        shouldRejectTurn(Fixtures.terminalTurn.replace("\"会议退散水\"", "null"))
+    fun `legacy drink name field is rejected`() {
+        shouldRejectTurn(Fixtures.terminalTurn.replace("\"reply\"", "\"drink_name\":null,\"reply\""))
     }
 
     @Test
     fun `explicit cancellation stays outside successful response validation`() {
         ExplicitCancellation.requiresTurnResponse shouldBe false
-        shouldRejectTurn(Fixtures.terminalTurn.replace("\"会议退散水\"", "null"))
+        TurnResponseFactory.parse(Fixtures.terminalTurn).end shouldBe true
     }
 
     @Test
@@ -92,7 +103,23 @@ class ContractBoundaryTest {
     fun `camera duration follows camera mode`() {
         shouldRejectTurn(Fixtures.firstTurn.replace("\"camera_seconds\":0", "\"camera_seconds\":1"))
         shouldRejectTurn(Fixtures.videoTurn.replace("\"camera_seconds\":3", "\"camera_seconds\":0"))
-        shouldRejectTurn(Fixtures.videoTurn.replace("\"camera_seconds\":3", "\"camera_seconds\":4"))
+        TurnResponseFactory.parse(Fixtures.videoTurn.replace("\"camera_seconds\":3", "\"camera_seconds\":10"))
+            .nextInput?.cameraSeconds shouldBe 10
+        shouldRejectTurn(Fixtures.videoTurn.replace("\"camera_seconds\":3", "\"camera_seconds\":11"))
+    }
+
+    @Test
+    fun `magic audio requires microphone and video and cannot be terminal`() {
+        val magic = TurnResponseFactory.parse(Fixtures.magicTurn)
+        magic.magicAudio shouldBe MagicAudio.MOEMOE
+        shouldRejectTurn(Fixtures.magicTurn.replace("\"mic_seconds\":3", "\"mic_seconds\":0"))
+        shouldRejectTurn(
+            Fixtures.magicTurn
+                .replace("\"camera\":\"video\"", "\"camera\":\"off\"")
+                .replace("\"camera_seconds\":3", "\"camera_seconds\":0"),
+        )
+        shouldRejectTurn(Fixtures.magicTurn.replace("\"moemoe\"", "\"unknown\""))
+        shouldRejectTurn(Fixtures.terminalTurn.replace("\"magic_audio\":null", "\"magic_audio\":\"moemoe\""))
     }
 
     @Test
@@ -112,7 +139,7 @@ class ContractBoundaryTest {
 
     @Test
     fun `provider presentation and hardware fields are rejected`() {
-        listOf("animation", "cat_ears", "ear_action", "dock_action", "servo_angle", "pwm").forEach { field ->
+        listOf("animation", "cat_ears", "dock_action", "servo_angle", "pwm").forEach { field ->
             shouldRejectTurn(Fixtures.firstTurn.replace("\"reply\"", "\"$field\":\"value\",\"reply\""))
         }
     }
@@ -149,7 +176,7 @@ class ContractBoundaryTest {
     @Test
     fun `local fallback API exposes only validated typed values`() {
         LocalFallbacks.opening().end shouldBe false
-        LocalFallbacks.terminal().drinkName shouldBe "缓冲充电水"
+        LocalFallbacks.terminal().end shouldBe true
         LocalFallbacks.perceptionFailed().status shouldBe PerceptionStatus.FAILED
         LocalFallbacks::class.java.fields.map { it.name }.none { it.endsWith("_JSON") } shouldBe true
     }
@@ -167,11 +194,13 @@ class ContractBoundaryTest {
         const val microphoneInput =
             "\"next_input\":{\"mic_seconds\":12,\"camera\":\"off\",\"camera_seconds\":0,\"prompt\":\"$prompt\"}"
         const val firstTurn =
-            "{\"reply\":\"喂，今天又是谁把你电量吸干了？\",\"mood\":\"annoyed_cute\",\"end\":false,\"drink_name\":null,\"speak\":true,$microphoneInput}"
+            "{\"reply\":\"喂，今天又是谁把你电量吸干了？\",\"mood\":\"annoyed_cute\",\"end\":false,\"speak\":true,\"ear_action\":null,\"magic_audio\":null,$microphoneInput}"
         const val terminalTurn =
-            "{\"reply\":\"行，今天先充到这里，慢点回去。\",\"mood\":\"soft\",\"end\":true,\"drink_name\":\"会议退散水\",\"speak\":true,\"next_input\":null}"
+            "{\"reply\":\"行，今天先充到这里，慢点回去。\",\"mood\":\"soft\",\"end\":true,\"speak\":true,\"ear_action\":null,\"magic_audio\":null,\"next_input\":null}"
         const val videoTurn =
-            "{\"reply\":\"行，给我看看你说的比心。\",\"mood\":\"happy\",\"end\":false,\"drink_name\":null,\"speak\":true,\"next_input\":{\"mic_seconds\":0,\"camera\":\"video\",\"camera_seconds\":3,\"prompt\":\"判断是否有清晰比心动作。\"}}"
+            "{\"reply\":\"行，给我看看你说的比心。\",\"mood\":\"happy\",\"end\":false,\"speak\":true,\"ear_action\":null,\"magic_audio\":null,\"next_input\":{\"mic_seconds\":0,\"camera\":\"video\",\"camera_seconds\":3,\"prompt\":\"判断是否有清晰比心动作。\"}}"
+        const val magicTurn =
+            "{\"reply\":\"跟着我念第一句。\",\"mood\":\"happy\",\"end\":false,\"speak\":true,\"ear_action\":null,\"magic_audio\":\"moemoe\",\"next_input\":{\"mic_seconds\":3,\"camera\":\"video\",\"camera_seconds\":3,\"prompt\":\"判断用户是否清楚跟念 moemoe。\"}}"
         const val perception =
             "{\"status\":\"ok\",\"observation\":\"人物在胸前比心。\",\"confidence\":0.93}"
     }

@@ -1,1 +1,1 @@
-{"reply":"网络开小差了，先告诉我今天怎么了？","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":12,"camera":"off","camera_seconds":0,"prompt":"转写用户原话和必要意图，听不清时返回 unknown。"}}
+{"reply":"网络开小差了，告诉我今天感觉如何、选了什么饮料？","mood":"neutral","end":false,"speak":true,"ear_action":"mood_listen_a","magic_audio":null,"next_input":{"mic_seconds":5,"camera":"off","camera_seconds":0,"prompt":"转写用户的心情和已选饮料，听不清时返回 unknown。"}}

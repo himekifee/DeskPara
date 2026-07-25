@@ -41,6 +41,55 @@ enum class CameraInput {
 }
 
 @Serializable
+enum class MagicAudio {
+    @SerialName("moemoe")
+    MOEMOE,
+
+    @SerialName("nyanya")
+    NYANYA,
+
+    @SerialName("oishikunare")
+    OISHIKUNARE,
+
+    @SerialName("moemoekyuun")
+    MOEMOEKYUUN,
+}
+
+@Serializable
+enum class EarAction {
+    @SerialName("happy") HAPPY,
+    @SerialName("excited") EXCITED,
+    @SerialName("curious") CURIOUS,
+    @SerialName("alert") ALERT,
+    @SerialName("listen") LISTEN,
+    @SerialName("shy") SHY,
+    @SerialName("mood_idle_a") MOOD_IDLE_A,
+    @SerialName("mood_idle_b") MOOD_IDLE_B,
+    @SerialName("mood_idle_c") MOOD_IDLE_C,
+    @SerialName("mood_listen_a") MOOD_LISTEN_A,
+    @SerialName("mood_listen_b") MOOD_LISTEN_B,
+    @SerialName("mood_listen_c") MOOD_LISTEN_C,
+    @SerialName("mood_look_a") MOOD_LOOK_A,
+    @SerialName("mood_look_b") MOOD_LOOK_B,
+    @SerialName("mood_look_c") MOOD_LOOK_C,
+    @SerialName("mood_think_a") MOOD_THINK_A,
+    @SerialName("mood_think_b") MOOD_THINK_B,
+    @SerialName("mood_think_c") MOOD_THINK_C,
+    @SerialName("mood_talk_a") MOOD_TALK_A,
+    @SerialName("mood_talk_b") MOOD_TALK_B,
+    @SerialName("mood_talk_c") MOOD_TALK_C,
+    @SerialName("mood_happy_a") MOOD_HAPPY_A,
+    @SerialName("mood_happy_b") MOOD_HAPPY_B,
+    @SerialName("mood_happy_c") MOOD_HAPPY_C,
+    @SerialName("mood_angry_a") MOOD_ANGRY_A,
+    @SerialName("mood_angry_b") MOOD_ANGRY_B,
+    @SerialName("mood_angry_c") MOOD_ANGRY_C,
+    @SerialName("mood_confuse_a") MOOD_CONFUSE_A,
+    @SerialName("mood_confuse_b") MOOD_CONFUSE_B,
+    @SerialName("mood_confuse_c") MOOD_CONFUSE_C,
+}
+
+@Serializable
 data class NextInputDto(
     @SerialName("mic_seconds") val micSeconds: Int,
     val camera: CameraInput,
@@ -53,8 +102,9 @@ data class TurnResponseDto(
     val reply: String,
     val mood: Mood,
     val end: Boolean,
-    @SerialName("drink_name") val drinkName: String?,
     val speak: Boolean,
+    @SerialName("ear_action") val earAction: EarAction?,
+    @SerialName("magic_audio") val magicAudio: MagicAudio?,
     @SerialName("next_input") val nextInput: NextInputDto?,
 )
 
@@ -71,8 +121,9 @@ data class TurnResponse internal constructor(
     val reply: String,
     val mood: Mood,
     val end: Boolean,
-    val drinkName: String?,
     val speak: Boolean,
+    val earAction: EarAction?,
+    val magicAudio: MagicAudio?,
     val nextInput: NextInput?,
 )
 
@@ -92,13 +143,10 @@ object TurnResponseFactory {
     }
 
     fun create(dto: TurnResponseDto): TurnResponse {
-        validateReply(dto.reply)
-        dto.drinkName?.let(::validateDrinkName)
-
         val nextInput = dto.nextInput?.let(::validateNextInput)
         if (dto.end) {
             requireContract(nextInput == null, "terminal_next_input")
-            requireContract(dto.drinkName != null, "terminal_drink_name")
+            requireContract(dto.magicAudio == null, "terminal_magic_audio")
         } else {
             val activeNextInput = nextInput
                 ?: throw ContractViolationException(TURN_CONTRACT, "nonterminal_next_input")
@@ -106,14 +154,19 @@ object TurnResponseFactory {
                 activeNextInput.micSeconds > 0 || activeNextInput.camera != CameraInput.OFF,
                 "nonterminal_sensor",
             )
+            if (dto.magicAudio != null) {
+                requireContract(activeNextInput.micSeconds > 0, "magic_audio_mic")
+                requireContract(activeNextInput.camera == CameraInput.VIDEO, "magic_audio_camera")
+            }
         }
 
         return TurnResponse(
             reply = dto.reply,
             mood = dto.mood,
             end = dto.end,
-            drinkName = dto.drinkName,
             speak = dto.speak,
+            earAction = dto.earAction,
+            magicAudio = dto.magicAudio,
             nextInput = nextInput,
         )
     }
@@ -122,24 +175,12 @@ object TurnResponseFactory {
         requireContract(dto.micSeconds in 0..15, "mic_seconds")
         when (dto.camera) {
             CameraInput.OFF, CameraInput.IMAGE -> requireContract(dto.cameraSeconds == 0, "camera_seconds")
-            CameraInput.VIDEO -> requireContract(dto.cameraSeconds in 1..3, "camera_seconds")
+            CameraInput.VIDEO -> requireContract(dto.cameraSeconds in 1..10, "camera_seconds")
         }
+        requireContract(dto.prompt.isNotBlank(), "prompt_blank")
         requireContract(dto.prompt.codePointLength() <= MAX_PROMPT_LENGTH, "prompt_length")
         requireContract(FORBIDDEN_PROMPT_PATTERNS.none { it.containsMatchIn(dto.prompt) }, "prompt_content")
         return NextInput(dto.micSeconds, dto.camera, dto.cameraSeconds, dto.prompt)
-    }
-
-    private fun validateReply(reply: String) {
-        requireContract(reply.isNotBlank(), "reply_blank")
-        requireContract(reply.codePointLength() <= MAX_REPLY_LENGTH, "reply_length")
-        requireContract('\n' !in reply && '\r' !in reply, "reply_line")
-        val terminatorIndexes = reply.indices.filter { reply[it] in SENTENCE_TERMINATORS }
-        requireContract(terminatorIndexes.size <= 1, "reply_sentence")
-        requireContract(terminatorIndexes.isEmpty() || terminatorIndexes.single() == reply.lastIndex, "reply_sentence")
-    }
-
-    private fun validateDrinkName(drinkName: String) {
-        requireContract(WATER_NAME.matches(drinkName), "drink_name")
     }
 
     private fun requireContract(condition: Boolean, rule: String) {
@@ -147,10 +188,7 @@ object TurnResponseFactory {
     }
 
     private const val TURN_CONTRACT = "turn_response_v1"
-    private const val MAX_REPLY_LENGTH = 80
     private const val MAX_PROMPT_LENGTH = 800
-    private const val SENTENCE_TERMINATORS = ".。！？!?"
-    private val WATER_NAME = Regex("^[\\u3400-\\u4DBF\\u4E00-\\u9FFF]{3,9}水$")
     private val FORBIDDEN_PROMPT_PATTERNS = listOf(
         Regex("https?://|www\\.", RegexOption.IGNORE_CASE),
         Regex("(?:调用|使用|访问|运行|执行).{0,16}(?:外部工具|工具|网络|文件|命令)"),
@@ -166,8 +204,9 @@ internal fun TurnResponse.toDto(): TurnResponseDto = TurnResponseDto(
     reply = reply,
     mood = mood,
     end = end,
-    drinkName = drinkName,
     speak = speak,
+    earAction = earAction,
+    magicAudio = magicAudio,
     nextInput = nextInput?.let { NextInputDto(it.micSeconds, it.camera, it.cameraSeconds, it.prompt) },
 )
 

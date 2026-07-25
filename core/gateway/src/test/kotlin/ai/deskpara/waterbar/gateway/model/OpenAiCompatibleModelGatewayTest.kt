@@ -10,6 +10,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -61,7 +63,21 @@ class OpenAiCompatibleModelGatewayTest {
         assertEquals("Bearer synthetic-token", request.headers["Authorization"])
         assertEquals("effect-1", request.headers["X-Request-ID"])
         assertEquals(null, request.headers["Idempotency-Key"])
-        assertArrayEquals(fixture("requests/main-request.json").readBytes(), request.body.readByteArray())
+        val requestBody = request.body.readByteArray()
+        assertArrayEquals(fixture("requests/main-request.json").readBytes(), requestBody)
+        val sentSchema = Json.parseToJsonElement(requestBody.decodeToString()).jsonObject
+            .getValue("response_format").jsonObject
+            .getValue("json_schema").jsonObject
+            .getValue("schema").jsonObject
+        val sentSchemaJson = sentSchema.toString()
+        assertFalse("\"allOf\"" in sentSchemaJson)
+        assertFalse("\"pattern\"" in sentSchemaJson)
+        assertFalse("\$schema" in sentSchema)
+        assertTrue("allOf" in schemas.turnResponse)
+        assertTrue("pattern" in schemas.turnResponse.getValue("\$defs").jsonObject
+            .getValue("nextInput").jsonObject
+            .getValue("properties").jsonObject
+            .getValue("prompt").jsonObject)
     }
 
     @Test
@@ -118,21 +134,20 @@ class OpenAiCompatibleModelGatewayTest {
         )
 
         server.enqueue(jsonResponse(duplicatedReply.replace("\"speak\":\"我听见了。\"", "\"speak\":\"别的文本\"")))
-        assertEquals(
-            GatewayResult.Failure(GatewayFailure.SCHEMA_INVALID),
-            gateway().turn(TurnGatewayRequest("system", emptyHistory(), "invalid-speak")),
+        server.enqueue(jsonResponse(turnJson()))
+        assertTrue(
+            gateway().turn(TurnGatewayRequest("system", emptyHistory(), "invalid-speak")) is GatewayResult.Success,
         )
     }
 
     @Test
-    fun mapsHttpMimeAndSchemaFailuresWithoutRetry() = runBlocking {
+    fun mapsHttpAndMimeFailuresWithoutRetry() = runBlocking {
         val cases = listOf(
             MockResponse().setResponseCode(401) to GatewayFailure.UNAUTHORIZED,
             MockResponse().setResponseCode(429) to GatewayFailure.RATE_LIMITED,
             MockResponse().setResponseCode(503) to GatewayFailure.SERVER_ERROR,
             MockResponse().setResponseCode(418) to GatewayFailure.HTTP_STATUS,
             MockResponse().setBody(providerEnvelope(turnJson())).setHeader("Content-Type", "text/plain") to GatewayFailure.WRONG_MIME,
-            jsonResponse("""{"reply":"nope","mood":"illegal","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}""") to GatewayFailure.SCHEMA_INVALID,
         )
         cases.forEachIndexed { index, (response, expected) ->
             server.enqueue(response)
@@ -140,6 +155,20 @@ class OpenAiCompatibleModelGatewayTest {
             assertEquals(GatewayResult.Failure(expected), result)
         }
         assertEquals(cases.size, server.requestCount)
+    }
+
+    @Test
+    fun retriesSchemaInvalidTurnResponseUntilContractIsValid() = runBlocking {
+        val invalidMood = turnJson().replace("\"mood\":\"neutral\"", "\"mood\":\"curious\"")
+        server.enqueue(jsonResponse(invalidMood))
+        server.enqueue(jsonResponse(turnJson()))
+
+        val result = gateway().turn(TurnGatewayRequest("system", emptyHistory(), "schema-retry"))
+
+        assertTrue(result is GatewayResult.Success, result.toString())
+        val requests = List(2) { server.takeRequest() }
+        assertTrue(requests.all { it.headers["X-Request-ID"] == "schema-retry" })
+        assertTrue(requests.map { it.body.readByteArray().contentHashCode() }.distinct().size == 1)
     }
 
     @Test
@@ -162,13 +191,15 @@ class OpenAiCompatibleModelGatewayTest {
         logs.clear()
         val invalid = """{"reply":"nope","mood":"illegal","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}"""
         server.enqueue(jsonResponse(invalid))
+        server.enqueue(jsonResponse(turnJson()))
 
-        assertEquals(
-            GatewayResult.Failure(GatewayFailure.SCHEMA_INVALID),
-            gateway(debugLog = logs::add).turn(TurnGatewayRequest("system", emptyHistory(), "debug-invalid")),
+        assertTrue(
+            gateway(debugLog = logs::add)
+                .turn(TurnGatewayRequest("system", emptyHistory(), "debug-invalid")) is GatewayResult.Success,
         )
         assertTrue(logs.any { it.contains("model_content operation=turn effect_id=debug-invalid json=$invalid") })
-        assertTrue(logs.any { it.contains("model_result operation=turn effect_id=debug-invalid failure=SCHEMA_INVALID") })
+        assertTrue(logs.any { it.contains("model_retry operation=turn effect_id=debug-invalid failure=SCHEMA_INVALID") })
+        assertTrue(logs.any { it.contains("model_result operation=turn effect_id=debug-invalid success=true") })
     }
 
     @Test

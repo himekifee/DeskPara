@@ -27,6 +27,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -122,8 +123,12 @@ class OpenAiCompatibleModelGateway(
                         first
                     }
                     var result = classify(attempt, operation, effectId, responseContent, validate)
-                    while (result == GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)) {
-                        delay(MALFORMED_JSON_RETRY_DELAY_MS)
+                    while (result is GatewayResult.Failure && result.reason in RETRYABLE_PAYLOAD_FAILURES) {
+                        debugLog(
+                            "model_retry operation=$operation effect_id=$effectId " +
+                                "failure=${result.reason.name} delay_ms=$INVALID_PAYLOAD_RETRY_DELAY_MS",
+                        )
+                        delay(INVALID_PAYLOAD_RETRY_DELAY_MS)
                         result = classify(
                             perform(body, effectId, started),
                             operation,
@@ -297,10 +302,27 @@ class OpenAiCompatibleModelGateway(
             put("json_schema", buildJsonObject {
                 put("name", schemaName)
                 put("strict", true)
-                put("schema", schema)
+                put("schema", projectResponseSchema(schema))
             })
         },
     )
+
+    private fun projectResponseSchema(schema: JsonObject): JsonObject = buildJsonObject {
+        schema.forEach { (keyword, value) ->
+            if (keyword !in SUPPORTED_RESPONSE_SCHEMA_KEYWORDS) return@forEach
+            put(keyword, when (keyword) {
+                "properties", "\$defs" -> JsonObject((value as JsonObject).mapValues { (_, child) ->
+                    if (child is JsonObject) projectResponseSchema(child) else child
+                })
+                "anyOf", "prefixItems" -> JsonArray((value as JsonArray).map { child ->
+                    if (child is JsonObject) projectResponseSchema(child) else child
+                })
+                "items", "additionalProperties" ->
+                    if (value is JsonObject) projectResponseSchema(value) else value
+                else -> value
+            })
+        }
+    }
 
     private fun encodeTextModelRequest(
         systemInstruction: String,
@@ -461,7 +483,28 @@ class OpenAiCompatibleModelGateway(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val RETRY_STATUSES = setOf(408, 429, 502, 503, 504)
-        private const val MALFORMED_JSON_RETRY_DELAY_MS = 100L
+        private const val INVALID_PAYLOAD_RETRY_DELAY_MS = 100L
+        private val RETRYABLE_PAYLOAD_FAILURES = setOf(
+            GatewayFailure.MALFORMED_JSON,
+            GatewayFailure.SCHEMA_INVALID,
+        )
+        private val SUPPORTED_RESPONSE_SCHEMA_KEYWORDS = setOf(
+            "type",
+            "properties",
+            "required",
+            "additionalProperties",
+            "enum",
+            "anyOf",
+            "\$ref",
+            "\$defs",
+            "items",
+            "prefixItems",
+            "minimum",
+            "maximum",
+            "exclusiveMinimum",
+            "exclusiveMaximum",
+            "multipleOf",
+        )
         private val MP4_BRANDS = setOf("isom", "iso2", "avc1", "mp41", "mp42")
         private val FORBIDDEN_PROMPT_PATTERNS = listOf(
             Regex("https?://|www\\.", RegexOption.IGNORE_CASE),

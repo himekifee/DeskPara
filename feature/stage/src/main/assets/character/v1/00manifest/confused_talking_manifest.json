@@ -1,0 +1,351 @@
+{
+  "generatedAt": "2026-07-24T16:02:34.093Z",
+  "state": {
+    "id": "confused-talking",
+    "name": "Confused Talking",
+    "timelineMode": "pingpong",
+    "motion": {
+      "headRotation": 0,
+      "headY": 0,
+      "headScale": 1,
+      "headBreathY": 2,
+      "headSwayDeg": 1.5,
+      "headMotionMs": 600,
+      "neckAnchorX": 51,
+      "neckAnchorY": 78
+    },
+    "picks": {
+      "backHair": {
+        "hold": "glitch"
+      },
+      "face": {
+        "hold": "00"
+      },
+      "frontHair": {
+        "hold": "glitch"
+      },
+      "eyes": {
+        "hold": "open_to_closed",
+        "retriggerMs": 1800,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "open_to_closed_01.png",
+          "open_to_closed_02.png",
+          "open_to_closed_03.png",
+          "open_to_closed_04.png",
+          "open_to_closed_05.png",
+          "open_to_closed_055.png",
+          "open_to_closed_066.png",
+          "open_to_closed_077.png",
+          "open_to_closed_088.png"
+        ]
+      },
+      "eyebrow": {
+        "hold": "00",
+        "playbackMode": "oneshot",
+        "retriggerMs": 2100
+      },
+      "mouth": {
+        "hold": "lip",
+        "retriggerMs": 500,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "mouth_1.png",
+          "mouth_2.png",
+          "mouth_3.png"
+        ]
+      },
+      "bell": {
+        "hold": "glitch"
+      },
+      "body": {
+        "hold": "body"
+      }
+    },
+    "frameOverrides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  },
+  "assets": [
+    {
+      "name": "backhair_glitch_01.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "backhair_glitch_02.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 2
+    },
+    {
+      "name": "backhair_glitch_03.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 3
+    },
+    {
+      "name": "Backhair_glitch_04.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 4
+    },
+    {
+      "name": "Backhair_glitch_05.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 5
+    },
+    {
+      "name": "bell_glitch_01.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "bell_glitch_02.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 2
+    },
+    {
+      "name": "bell_glitch_03.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 3
+    },
+    {
+      "name": "bell_glitch_04.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 4
+    },
+    {
+      "name": "bell_glitch_05.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 5
+    },
+    {
+      "name": "body.png",
+      "component": "body",
+      "kind": "base",
+      "state": "body",
+      "frame": null
+    },
+    {
+      "name": "eyebrow_00.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "open_to_closed_01.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 1
+    },
+    {
+      "name": "open_to_closed_02.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 2
+    },
+    {
+      "name": "open_to_closed_03.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 3
+    },
+    {
+      "name": "open_to_closed_04.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 4
+    },
+    {
+      "name": "open_to_closed_05.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 5
+    },
+    {
+      "name": "open_to_closed_055.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 55
+    },
+    {
+      "name": "open_to_closed_066.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 66
+    },
+    {
+      "name": "open_to_closed_077.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 77
+    },
+    {
+      "name": "open_to_closed_088.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 88
+    },
+    {
+      "name": "face_00.png",
+      "component": "face",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "fronthair_glitch_01.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "fronthair_glitch_02.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 2
+    },
+    {
+      "name": "fronthair_glitch_03.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 3
+    },
+    {
+      "name": "fronthair_glitch_04.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 4
+    },
+    {
+      "name": "fronthair_glitch_05.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 5
+    },
+    {
+      "name": "mouth_1.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 1
+    },
+    {
+      "name": "mouth_2.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 2
+    },
+    {
+      "name": "mouth_3.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 3
+    }
+  ],
+  "layers": {
+    "face": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "frontHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "backHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyes": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyebrow": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "mouth": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "bell": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "body": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    }
+  },
+  "frameOverrides": []
+}

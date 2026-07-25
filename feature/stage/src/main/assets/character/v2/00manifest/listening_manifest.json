@@ -1,0 +1,251 @@
+{
+  "generatedAt": "2026-07-24T16:12:41.589Z",
+  "state": {
+    "id": "listening",
+    "name": "Listening",
+    "timelineMode": "pingpong",
+    "motion": {
+      "headRotation": 0,
+      "headY": 0,
+      "headScale": 1,
+      "headBreathY": 3.5,
+      "headSwayDeg": 0.5,
+      "headMotionMs": 1700,
+      "neckAnchorX": 50,
+      "neckAnchorY": 78
+    },
+    "picks": {
+      "backHair": {
+        "hold": "backhair"
+      },
+      "face": {
+        "hold": "00"
+      },
+      "frontHair": {
+        "hold": "listening",
+        "playbackMode": "oneshot",
+        "retriggerMs": 800,
+        "assetFiles": [
+          "fronthair_listening_03.png",
+          "fronthair_listening_02.png",
+          "fronthair_listening_01.png"
+        ]
+      },
+      "eyes": {
+        "hold": "open_to_closed",
+        "retriggerMs": 1800,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "open_to_closed_03.png",
+          "open_to_closed_04.png",
+          "open_to_closed_055.png",
+          "open_to_closed_066.png"
+        ]
+      },
+      "eyebrow": {
+        "hold": "00"
+      },
+      "mouth": {
+        "hold": "lip",
+        "playbackMode": "oneshot",
+        "retriggerMs": 400,
+        "assetFiles": [
+          "mouth_3.png"
+        ]
+      },
+      "bell": {
+        "hold": "ring",
+        "playbackMode": "oneshot",
+        "retriggerMs": 700,
+        "assetFiles": [
+          "bell_ring_02.png",
+          "bell_ring_03.png",
+          "bell_ring_01.png"
+        ]
+      },
+      "body": {
+        "hold": "body"
+      }
+    },
+    "frameOverrides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  },
+  "assets": [
+    {
+      "name": "backhair.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "backhair",
+      "frame": null
+    },
+    {
+      "name": "bell_ring_01.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 1
+    },
+    {
+      "name": "bell_ring_02.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 2
+    },
+    {
+      "name": "bell_ring_03.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 3
+    },
+    {
+      "name": "body.png",
+      "component": "body",
+      "kind": "base",
+      "state": "body",
+      "frame": null
+    },
+    {
+      "name": "eyebrow_00.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "open_to_closed_03.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 3
+    },
+    {
+      "name": "open_to_closed_04.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 4
+    },
+    {
+      "name": "open_to_closed_055.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 55
+    },
+    {
+      "name": "open_to_closed_066.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 66
+    },
+    {
+      "name": "face_00.png",
+      "component": "face",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "fronthair_listening_01.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "listening",
+      "frame": 1
+    },
+    {
+      "name": "fronthair_listening_02.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "listening",
+      "frame": 2
+    },
+    {
+      "name": "fronthair_listening_03.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "listening",
+      "frame": 3
+    },
+    {
+      "name": "mouth_3.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 3
+    }
+  ],
+  "layers": {
+    "face": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "frontHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "backHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyes": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyebrow": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "mouth": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "bell": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "body": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    }
+  },
+  "frameOverrides": []
+}

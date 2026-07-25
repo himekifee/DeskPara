@@ -1,0 +1,299 @@
+{
+  "generatedAt": "2026-07-25T03:00:50.049Z",
+  "state": {
+    "id": "thinking-to-confused",
+    "name": "Thinking to Confused",
+    "timelineMode": "oneshot",
+    "motion": {
+      "headRotation": 0,
+      "headY": 0,
+      "headScale": 1,
+      "headBreathY": 2.5,
+      "headSwayDeg": 2.5,
+      "headMotionMs": 1800,
+      "neckAnchorX": 50,
+      "neckAnchorY": 78
+    },
+    "picks": {
+      "backHair": {
+        "hold": "glitch",
+        "retriggerMs": 700,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "backhair_glitch_01.png",
+          "Backhair_glitch_05.png"
+        ]
+      },
+      "face": {
+        "hold": "00"
+      },
+      "frontHair": {
+        "hold": "glitch",
+        "playbackMode": "oneshot",
+        "retriggerMs": 900,
+        "assetFiles": [
+          "fronthair_glitch_01.png",
+          "fronthair_glitch_02.png"
+        ]
+      },
+      "eyes": {
+        "hold": "open_to_closed",
+        "retriggerMs": 1800,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "open_to_closed_03.png",
+          "open_to_closed_04.png",
+          "open_to_closed_05.png",
+          "open_to_closed_066.png",
+          "open_to_closed_077.png"
+        ]
+      },
+      "eyebrow": {
+        "hold": "8",
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "eyebrow_8_03.png",
+          "eyebrow_8_02.png",
+          "eyebrow_8_01.png",
+          "eyebrow_00.png"
+        ]
+      },
+      "mouth": {
+        "hold": "lip",
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "mouth_2.png",
+          "mouth_1.png",
+          "mouth_3.png"
+        ]
+      },
+      "bell": {
+        "hold": "glitch",
+        "retriggerMs": 1100,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "bell_glitch_01.png",
+          "bell_glitch_02.png"
+        ]
+      },
+      "body": {
+        "hold": "body"
+      }
+    },
+    "frameOverrides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  },
+  "assets": [
+    {
+      "name": "backhair_glitch_01.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "Backhair_glitch_05.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 5
+    },
+    {
+      "name": "bell_glitch_01.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "bell_glitch_02.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 2
+    },
+    {
+      "name": "body.png",
+      "component": "body",
+      "kind": "base",
+      "state": "body",
+      "frame": null
+    },
+    {
+      "name": "eyebrow_00.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "eyebrow_8_01.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "8",
+      "frame": 1
+    },
+    {
+      "name": "eyebrow_8_02.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "8",
+      "frame": 2
+    },
+    {
+      "name": "eyebrow_8_03.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "8",
+      "frame": 3
+    },
+    {
+      "name": "open_to_closed_03.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 3
+    },
+    {
+      "name": "open_to_closed_04.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 4
+    },
+    {
+      "name": "open_to_closed_05.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 5
+    },
+    {
+      "name": "open_to_closed_066.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 66
+    },
+    {
+      "name": "open_to_closed_077.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 77
+    },
+    {
+      "name": "face_00.png",
+      "component": "face",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "fronthair_glitch_01.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 1
+    },
+    {
+      "name": "fronthair_glitch_02.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "glitch",
+      "frame": 2
+    },
+    {
+      "name": "mouth_1.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 1
+    },
+    {
+      "name": "mouth_2.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 2
+    },
+    {
+      "name": "mouth_3.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 3
+    }
+  ],
+  "layers": {
+    "face": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "frontHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "backHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyes": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyebrow": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "mouth": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "bell": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "body": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    }
+  },
+  "frameOverrides": []
+}

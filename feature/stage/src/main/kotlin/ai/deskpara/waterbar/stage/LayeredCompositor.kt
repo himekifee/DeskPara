@@ -7,6 +7,7 @@ interface DecodedLayer : Closeable {
     val width: Int
     val height: Int
     val byteCount: Long
+    val origin: IntPoint get() = IntPoint(0, 0)
 }
 
 fun interface LayerDecoder {
@@ -19,6 +20,14 @@ data class LayerPlacement(
     val origin: IntPoint,
     val size: IntSize,
     val assetPath: String,
+    val movesWithHead: Boolean = false,
+)
+
+data class HeadTransform(
+    val rotationDegrees: Float = 0f,
+    val translationY: Float = 0f,
+    val scale: Float = 1f,
+    val pivot: IntPoint = IntPoint(0, 0),
 )
 
 data class RenderPlan(
@@ -26,6 +35,7 @@ data class RenderPlan(
     val recipe: AnimationRecipe,
     val placements: List<LayerPlacement>,
     val usedStaticFallback: Boolean,
+    val headTransform: HeadTransform = HeadTransform(),
 )
 
 class AcquiredRender internal constructor(
@@ -65,7 +75,9 @@ class DecodedLayerCache(
             return Lease(path, entry.layer)
         }
         val decoded = runCatching { decoder.decode(path) }.getOrNull() ?: return null
-        if (decoded.width != expectedSize.width || decoded.height != expectedSize.height ||
+        if (decoded.width <= 0 || decoded.height <= 0 || decoded.origin.x < 0 || decoded.origin.y < 0 ||
+            decoded.origin.x + decoded.width > expectedSize.width ||
+            decoded.origin.y + decoded.height > expectedSize.height ||
             decoded.byteCount <= 0 || decoded.byteCount > maxBytes
         ) {
             decoded.close()
@@ -160,7 +172,8 @@ class LayeredCompositor(
         usedStaticFallback: Boolean = false,
     ): RenderPlan {
         require(elapsedMs >= 0)
-        val layerSequences = manifest.recipes.getValue(recipe).layers
+        val characterRecipe = manifest.recipes.getValue(recipe)
+        val layerSequences = characterRecipe.layers
         val placements = manifest.layers.map { layer ->
             val requestedSequence = layerSequences.getValue(layer.id)
             val blinkPhase = if (layer.id == "eyes" && requestedSequence == "open") blinkPhase(elapsedMs, blinkSeed) else null
@@ -174,7 +187,13 @@ class LayeredCompositor(
                 assetPath = sequence.frameAt(blinkPhase ?: elapsedMs),
             )
         }
-        return RenderPlan(manifest.canvas, recipe, placements, usedStaticFallback)
+        return RenderPlan(
+            manifest.canvas,
+            recipe,
+            placements,
+            usedStaticFallback,
+            characterRecipe.motion.resolve(elapsedMs, manifest.canvas),
+        )
     }
 
     private fun blinkPhase(elapsedMs: Long, seed: Long): Long? {
@@ -200,4 +219,17 @@ class LayeredCompositor(
         value = (value xor (value ushr 27)) * -7723592293110705685L
         return value xor (value ushr 31)
     }
+}
+
+internal fun CharacterMotion.resolve(elapsedMs: Long, canvas: CharacterCanvas): HeadTransform {
+    val phase = elapsedMs.toDouble() / headMotionMs * Math.PI * 2.0
+    return HeadTransform(
+        rotationDegrees = headRotation + kotlin.math.sin(phase).toFloat() * headSwayDeg,
+        translationY = headY + kotlin.math.sin(phase).toFloat() * headBreathY,
+        scale = headScale,
+        pivot = IntPoint(
+            (canvas.width * neckAnchorX / 100f).toInt(),
+            (canvas.height * neckAnchorY / 100f).toInt(),
+        ),
+    )
 }

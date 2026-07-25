@@ -1,0 +1,294 @@
+{
+  "generatedAt": "2026-07-24T15:28:27.870Z",
+  "state": {
+    "id": "happy-talking",
+    "name": "Happy Talking",
+    "timelineMode": "pingpong",
+    "motion": {
+      "headRotation": 0,
+      "headY": 0,
+      "headScale": 1,
+      "headBreathY": 2,
+      "headSwayDeg": 1.5,
+      "headMotionMs": 800,
+      "neckAnchorX": 51,
+      "neckAnchorY": 78
+    },
+    "picks": {
+      "backHair": {
+        "hold": "backhair"
+      },
+      "face": {
+        "hold": "00",
+        "assetFiles": [
+          "face_00.png"
+        ]
+      },
+      "frontHair": {
+        "hold": "00"
+      },
+      "eyes": {
+        "hold": "open_to_closed",
+        "retriggerMs": 1300,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "open_to_closed_01.png",
+          "open_to_closed_02.png",
+          "open_to_closed_03.png",
+          "open_to_closed_04.png",
+          "open_to_closed_05.png",
+          "open_to_closed_06.png",
+          "open_to_closed_055.png",
+          "open_to_closed_066.png",
+          "open_to_closed_077.png",
+          "open_to_closed_088.png"
+        ]
+      },
+      "eyebrow": {
+        "hold": "8_03_happy",
+        "playbackMode": "oneshot",
+        "retriggerMs": 2100
+      },
+      "mouth": {
+        "hold": "lip",
+        "retriggerMs": 500,
+        "playbackMode": "oneshot",
+        "assetFiles": [
+          "mouth_1.png",
+          "mouth_2.png",
+          "mouth_3.png"
+        ]
+      },
+      "bell": {
+        "hold": "ring",
+        "playbackMode": "oneshot",
+        "retriggerMs": 700
+      },
+      "body": {
+        "hold": "body"
+      }
+    },
+    "frameOverrides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  },
+  "assets": [
+    {
+      "name": "backhair.png",
+      "component": "backHair",
+      "kind": "base",
+      "state": "backhair",
+      "frame": null
+    },
+    {
+      "name": "bell_ring_01.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 1
+    },
+    {
+      "name": "bell_ring_02.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 2
+    },
+    {
+      "name": "bell_ring_03.png",
+      "component": "bell",
+      "kind": "base",
+      "state": "ring",
+      "frame": 3
+    },
+    {
+      "name": "body.png",
+      "component": "body",
+      "kind": "base",
+      "state": "body",
+      "frame": null
+    },
+    {
+      "name": "eyebrow_8_03_happy.png",
+      "component": "eyebrow",
+      "kind": "base",
+      "state": "8_03_happy",
+      "frame": null
+    },
+    {
+      "name": "open_to_closed_01.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 1
+    },
+    {
+      "name": "open_to_closed_02.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 2
+    },
+    {
+      "name": "open_to_closed_03.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 3
+    },
+    {
+      "name": "open_to_closed_04.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 4
+    },
+    {
+      "name": "open_to_closed_05.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 5
+    },
+    {
+      "name": "open_to_closed_055.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 55
+    },
+    {
+      "name": "open_to_closed_06.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 6
+    },
+    {
+      "name": "open_to_closed_066.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 66
+    },
+    {
+      "name": "open_to_closed_077.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 77
+    },
+    {
+      "name": "open_to_closed_088.png",
+      "component": "eyes",
+      "kind": "transition",
+      "state": "open_to_closed",
+      "frame": 88
+    },
+    {
+      "name": "face_00.png",
+      "component": "face",
+      "kind": "base",
+      "state": "00",
+      "frame": 1
+    },
+    {
+      "name": "fronthair_00.png",
+      "component": "frontHair",
+      "kind": "base",
+      "state": "00",
+      "frame": 0
+    },
+    {
+      "name": "mouth_1.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 1
+    },
+    {
+      "name": "mouth_2.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 2
+    },
+    {
+      "name": "mouth_3.png",
+      "component": "mouth",
+      "kind": "base",
+      "state": "lip",
+      "frame": 3
+    }
+  ],
+  "layers": {
+    "face": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "frontHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "backHair": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyes": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "eyebrow": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "mouth": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "bell": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    },
+    "body": {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "opacity": 1,
+      "visible": true
+    }
+  },
+  "frameOverrides": []
+}

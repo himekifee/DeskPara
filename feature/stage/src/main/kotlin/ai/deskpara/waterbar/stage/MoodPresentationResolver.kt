@@ -152,6 +152,7 @@ fun ConversationState.toPresentationDomainState(): PresentationDomainState = whe
     is ConversationState.Starting -> PresentationDomainState.STARTING
     is ConversationState.RequestingTurn -> PresentationDomainState.REQUESTING_TURN
     is ConversationState.Speaking -> PresentationDomainState.SPEAKING
+    is ConversationState.PlayingMagicAudio -> PresentationDomainState.SPEAKING
     is ConversationState.SilentReply -> PresentationDomainState.SILENT_REPLY
     is ConversationState.Capturing -> when {
         request.micSeconds > 0 && request.camera != CameraInput.OFF -> PresentationDomainState.CAPTURING_AUDIO_VISUAL

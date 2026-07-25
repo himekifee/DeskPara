@@ -22,6 +22,18 @@ data class FrameSequence(
 )
 
 @Serializable
+data class CharacterMotion(
+    val headRotation: Float = 0f,
+    val headY: Float = 0f,
+    val headScale: Float = 1f,
+    val headBreathY: Float = 0f,
+    val headSwayDeg: Float = 0f,
+    val headMotionMs: Long = 1_000,
+    val neckAnchorX: Float = 50f,
+    val neckAnchorY: Float = 78f,
+)
+
+@Serializable
 data class CharacterLayer(
     val id: String,
     val z: Int,
@@ -33,7 +45,10 @@ data class CharacterLayer(
 )
 
 @Serializable
-data class CharacterRecipe(val layers: Map<String, String>)
+data class CharacterRecipe(
+    val layers: Map<String, String>,
+    val motion: CharacterMotion = CharacterMotion(),
+)
 
 @Serializable
 data class CharacterManifest(
@@ -101,6 +116,9 @@ object CharacterManifestParser {
             recipe.layers.forEach { (layerId, sequenceId) ->
                 requireManifest(layers.getValue(layerId).sequences.containsKey(sequenceId), "unknown sequence")
             }
+            requireManifest(recipe.motion.headScale in 0.5f..1.5f, "invalid head scale")
+            requireManifest(recipe.motion.headMotionMs in 100..30_000, "invalid head motion duration")
+            requireManifest(recipe.motion.neckAnchorX in 0f..100f && recipe.motion.neckAnchorY in 0f..100f, "invalid neck anchor")
         }
     }
 

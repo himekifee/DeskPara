@@ -40,8 +40,8 @@ class CapturePipelineTest {
     }
 
     @Test
-    fun normalizesOneTwoAndThreeSecondSilentAvcTracks() {
-        listOf(1, 2, 3).forEach { seconds ->
+    fun normalizesOneTwoAndTenSecondSilentAvcTracks() {
+        listOf(1, 2, 10).forEach { seconds ->
             val source = File(context.cacheDir, "synthetic-$seconds-source.mp4")
             val output = File(context.cacheDir, "synthetic-$seconds-normalized.mp4")
             try {
@@ -52,7 +52,7 @@ class CapturePipelineTest {
                 check(inspection.audioTrackCount == 0)
                 check(inspection.rotationDegrees == 0)
                 check(inspection.frameRate!! <= 24.0)
-                check(inspection.durationUs!! in 900_000L..3_100_000L)
+                check(inspection.durationUs!! in 900_000L..10_100_000L)
                 check(!source.exists())
             } finally {
                 source.delete()

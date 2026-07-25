@@ -2,6 +2,7 @@ package ai.deskpara.waterbar
 
 import ai.deskpara.waterbar.contracts.Mood
 import ai.deskpara.waterbar.contracts.CameraInput
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.conversation.ConversationRuntime
 import ai.deskpara.waterbar.conversation.RuntimeConfiguration
 import ai.deskpara.waterbar.conversation.RuntimeFailure
@@ -9,8 +10,11 @@ import ai.deskpara.waterbar.conversation.RuntimeMode
 import ai.deskpara.waterbar.domain.ConversationState
 import ai.deskpara.waterbar.storage.DiagnosticOutcome
 import ai.deskpara.waterbar.storage.DiagnosticsRepository
+import ai.deskpara.waterbar.storage.CredentialRepository
+import ai.deskpara.waterbar.storage.CredentialStatus
 import ai.deskpara.waterbar.storage.OperatorSettings
 import ai.deskpara.waterbar.storage.OperatorSettingsRepository
+import ai.deskpara.waterbar.storage.ServiceCredentials
 import ai.deskpara.waterbar.storage.StoredRuntimeMode
 import ai.deskpara.waterbar.stage.AnimationRecipe
 import androidx.lifecycle.ViewModel
@@ -28,14 +32,17 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class PrivacyIndicator { IDLE, ORIENTING, LISTENING, CAMERA, PROCESSING, SPEAKING, CLEANUP, ERROR }
+enum class PrivacyIndicator { IDLE, ORIENTING, LISTENING, CAMERA, PROCESSING, SPEAKING, CASTING, CLEANUP, ERROR }
 
 data class AdminUiState(
     val modelBaseUrl: String = "https://llm.whitemirrors.ai/v1",
-    val modelId: String = "qwen3.5-omni-flash",
+    val modelId: String = "deepseek-v4-pro",
+    val perceptionModelId: String = "qwen3.5-omni-flash",
     val ttsUrl: String = "https://deskpara.whitemirrors.ai/api/v1/tts",
     val credential: String = "",
-    val mode: RuntimeMode = RuntimeMode.OFFLINE,
+    val ttsCredential: String = "",
+    val credentialStatus: CredentialStatus = CredentialStatus(),
+    val mode: RuntimeMode = RuntimeMode.LIVE,
     val earDevice: String = "CatEars",
     val directionDevice: String = "",
     val resetConfirmation: Boolean = false,
@@ -50,25 +57,25 @@ data class StageUiState(
     val active: Boolean = false,
     val startEnabled: Boolean = true,
     val adminVisible: Boolean = false,
-    val quietMode: Boolean = false,
     val recipe: AnimationRecipe = AnimationRecipe.IDLE,
     val mood: Mood = Mood.NEUTRAL,
     val indicator: PrivacyIndicator = PrivacyIndicator.IDLE,
+    val captureDurationSeconds: Int? = null,
     val subtitle: String? = null,
-    val waterName: String? = null,
     val admin: AdminUiState = AdminUiState(),
-) {
-    val sensitive: Boolean get() = active || adminVisible
-}
+)
 
 @HiltViewModel
 class StageController @Inject constructor(
     private val conversation: ConversationRuntime,
     private val settingsRepository: OperatorSettingsRepository,
     private val diagnosticsRepository: DiagnosticsRepository,
+    private val credentialRepository: CredentialRepository,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(StageUiState())
     private var binding: Job? = null
+    private var startJob: Job? = null
+    private var credentialWriteJob: Job? = null
     val uiState: StateFlow<StageUiState> = mutableState.asStateFlow()
 
     init {
@@ -76,11 +83,9 @@ class StageController @Inject constructor(
             settingsRepository.settings.collect { settings ->
                 mutableState.update { state ->
                     state.copy(
-                        quietMode = settings.quietMode,
                         admin = state.admin.fromStored(settings),
                     )
                 }
-                conversation.setQuiet(settings.quietMode)
             }
         }
         viewModelScope.launch {
@@ -96,6 +101,11 @@ class StageController @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            credentialRepository.status.collect { status ->
+                mutableState.update { state -> state.copy(admin = state.admin.copy(credentialStatus = status)) }
+            }
+        }
     }
 
     fun bind(scope: CoroutineScope) {
@@ -107,6 +117,8 @@ class StageController @Inject constructor(
 
     override fun onCleared() {
         binding?.cancel()
+        startJob?.cancel()
+        credentialWriteJob?.cancel()
     }
 
     fun startFromScreen() {
@@ -117,48 +129,44 @@ class StageController @Inject constructor(
                 startEnabled = false,
                 recipe = AnimationRecipe.ORIENTING,
                 indicator = PrivacyIndicator.ORIENTING,
+                captureDurationSeconds = null,
                 subtitle = null,
-                waterName = null,
             )
         }
         val admin = mutableState.value.admin
-        conversation.start(
-            RuntimeConfiguration(
-                mode = admin.mode,
-                modelBaseUrl = admin.modelBaseUrl,
-                modelId = admin.modelId,
-                credential = admin.credential,
-                ttsUrl = admin.ttsUrl,
-            ),
-        )
+        startJob?.cancel()
+        startJob = viewModelScope.launch {
+            credentialWriteJob?.join()
+            val credentials = runCatching { credentialRepository.readForRuntime() }
+                .getOrDefault(ServiceCredentials())
+            if (!mutableState.value.active || mutableState.value.adminVisible) return@launch
+            conversation.start(
+                RuntimeConfiguration(
+                    mode = admin.mode,
+                    modelBaseUrl = admin.modelBaseUrl,
+                    modelId = admin.modelId,
+                    perceptionModelId = admin.perceptionModelId,
+                    credential = credentials.model,
+                    ttsUrl = admin.ttsUrl,
+                    ttsCredential = credentials.tts,
+                ),
+            )
+        }
     }
 
     fun stop() {
+        startJob?.cancel()
         mutableState.update {
             it.copy(
                 active = false,
                 startEnabled = false,
                 recipe = AnimationRecipe.IDLE,
                 indicator = PrivacyIndicator.IDLE,
+                captureDurationSeconds = null,
                 subtitle = null,
-                waterName = null,
             )
         }
         conversation.cancel()
-    }
-
-    fun setQuiet(enabled: Boolean) {
-        mutableState.update {
-            val recipe = when {
-                !it.active -> it.recipe
-                enabled -> AnimationRecipe.QUIET
-                it.recipe == AnimationRecipe.QUIET -> AnimationRecipe.ORIENTING
-                else -> it.recipe
-            }
-            it.copy(quietMode = enabled, recipe = recipe)
-        }
-        conversation.setQuiet(enabled)
-        persistSettings()
     }
 
     fun openAdmin() {
@@ -169,7 +177,13 @@ class StageController @Inject constructor(
 
     fun closeAdmin() {
         persistSettings()
-        mutableState.update { it.copy(adminVisible = false, admin = it.admin.copy(credential = "", resetConfirmation = false)) }
+        persistCredentialInputs()
+        mutableState.update {
+            it.copy(
+                adminVisible = false,
+                admin = it.admin.copy(credential = "", ttsCredential = "", resetConfirmation = false),
+            )
+        }
     }
 
     fun updateAdmin(transform: (AdminUiState) -> AdminUiState) {
@@ -185,6 +199,7 @@ class StageController @Inject constructor(
         viewModelScope.launch {
             settingsRepository.clearAll()
             diagnosticsRepository.clear()
+            credentialRepository.clear()
         }
     }
 
@@ -198,15 +213,16 @@ class StageController @Inject constructor(
     }
 
     fun onBackgrounded() {
+        startJob?.cancel()
         mutableState.update {
             it.copy(
                 active = false,
                 adminVisible = false,
                 recipe = AnimationRecipe.IDLE,
                 indicator = PrivacyIndicator.IDLE,
+                captureDurationSeconds = null,
                 subtitle = null,
-                waterName = null,
-                admin = it.admin.copy(credential = "", resetConfirmation = false),
+                admin = it.admin.copy(credential = "", ttsCredential = "", resetConfirmation = false),
             )
         }
         conversation.lifecycleStopped()
@@ -223,12 +239,11 @@ class StageController @Inject constructor(
                 is ConversationState.Idle -> ui.copy(
                     active = false,
                     startEnabled = true,
-                    quietMode = state.quietMode,
                     recipe = AnimationRecipe.IDLE,
                     mood = Mood.NEUTRAL,
                     indicator = if (failure == null) PrivacyIndicator.IDLE else PrivacyIndicator.ERROR,
+                    captureDurationSeconds = null,
                     subtitle = failure?.displayText(),
-                    waterName = null,
                     admin = ui.admin.copy(recoveryRequired = false),
                 )
                 is ConversationState.Starting -> ui.active(
@@ -244,18 +259,28 @@ class StageController @Inject constructor(
                     indicator = PrivacyIndicator.SPEAKING,
                     mood = state.response.mood,
                     subtitle = state.response.reply,
-                    waterName = state.response.drinkName,
                 )
                 is ConversationState.SilentReply -> ui.active(
                     recipe = AnimationRecipe.QUIET,
                     indicator = PrivacyIndicator.SPEAKING,
                     mood = state.response.mood,
                     subtitle = state.response.reply,
-                    waterName = state.response.drinkName,
+                )
+                is ConversationState.PlayingMagicAudio -> ui.active(
+                    recipe = AnimationRecipe.CELEBRATE,
+                    indicator = PrivacyIndicator.CASTING,
+                    mood = state.response.mood,
+                    subtitle = when (requireNotNull(state.response.magicAudio)) {
+                        MagicAudio.MOEMOE -> "Moe moe"
+                        MagicAudio.NYANYA -> "Nya nya"
+                        MagicAudio.OISHIKUNARE -> "Oishiku nare"
+                        MagicAudio.MOEMOEKYUUN -> "Moe moe kyun"
+                    },
                 )
                 is ConversationState.Capturing -> ui.active(
                     recipe = if (state.request.camera == CameraInput.OFF) AnimationRecipe.LISTENING else AnimationRecipe.CAMERA_READY,
                     indicator = if (state.request.camera == CameraInput.OFF) PrivacyIndicator.LISTENING else PrivacyIndicator.CAMERA,
+                    captureDurationSeconds = maxOf(state.request.micSeconds, state.request.cameraSeconds),
                 )
                 is ConversationState.Perceiving -> ui.active(
                     recipe = AnimationRecipe.THINKING,
@@ -266,24 +291,24 @@ class StageController @Inject constructor(
                     startEnabled = false,
                     recipe = AnimationRecipe.IDLE,
                     indicator = PrivacyIndicator.CLEANUP,
+                    captureDurationSeconds = null,
                     subtitle = null,
-                    waterName = null,
                 )
                 is ConversationState.Cooldown -> ui.copy(
                     active = false,
                     startEnabled = false,
                     recipe = AnimationRecipe.IDLE,
                     indicator = PrivacyIndicator.IDLE,
+                    captureDurationSeconds = null,
                     subtitle = null,
-                    waterName = null,
                 )
                 is ConversationState.ErrorRecovery -> ui.copy(
                     active = false,
                     startEnabled = false,
                     recipe = AnimationRecipe.ERROR,
                     indicator = PrivacyIndicator.ERROR,
+                    captureDurationSeconds = null,
                     subtitle = failure?.displayText() ?: "Recovery required",
-                    waterName = null,
                     admin = ui.admin.copy(recoveryRequired = true),
                 )
             }
@@ -292,9 +317,25 @@ class StageController @Inject constructor(
 
     private fun persistSettings() {
         val admin = uiState.value.admin
-        val quiet = uiState.value.quietMode
         viewModelScope.launch {
-            runCatching { settingsRepository.save(admin.toStored(quiet)) }
+            runCatching { settingsRepository.save(admin.toStored()) }
+        }
+    }
+
+    private fun persistCredentialInputs() {
+        val input = uiState.value.admin
+        if (input.credential.isEmpty() && input.ttsCredential.isEmpty()) return
+        credentialWriteJob?.cancel()
+        credentialWriteJob = viewModelScope.launch {
+            runCatching {
+                val current = credentialRepository.readForRuntime()
+                credentialRepository.replace(
+                    ServiceCredentials(
+                        model = input.credential.ifEmpty { current.model },
+                        tts = input.ttsCredential.ifEmpty { current.tts },
+                    ),
+                )
+            }
         }
     }
 
@@ -303,31 +344,32 @@ class StageController @Inject constructor(
         indicator: PrivacyIndicator,
         mood: Mood = this.mood,
         subtitle: String? = this.subtitle,
-        waterName: String? = this.waterName,
+        captureDurationSeconds: Int? = null,
     ): StageUiState = copy(
         active = true,
         startEnabled = false,
         recipe = recipe,
         indicator = indicator,
+        captureDurationSeconds = captureDurationSeconds,
         mood = mood,
         subtitle = subtitle,
-        waterName = waterName,
     )
 }
 
-private fun AdminUiState.toStored(quietMode: Boolean): OperatorSettings = OperatorSettings(
+private fun AdminUiState.toStored(): OperatorSettings = OperatorSettings(
     mode = StoredRuntimeMode.valueOf(mode.name),
     modelBaseUrl = modelBaseUrl,
     modelId = modelId,
+    perceptionModelId = perceptionModelId,
     ttsUrl = ttsUrl,
     earDevice = earDevice,
     directionDevice = directionDevice,
-    quietMode = quietMode,
 )
 
 private fun AdminUiState.fromStored(settings: OperatorSettings): AdminUiState = copy(
     modelBaseUrl = settings.modelBaseUrl,
     modelId = settings.modelId,
+    perceptionModelId = settings.perceptionModelId,
     ttsUrl = settings.ttsUrl,
     mode = RuntimeMode.valueOf(settings.mode.name),
     earDevice = settings.earDevice,

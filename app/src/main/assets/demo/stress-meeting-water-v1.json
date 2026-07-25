@@ -6,8 +6,9 @@
       "reply": "今天是哪场会把你电量吸干了？",
       "mood": "annoyed_cute",
       "end": false,
-      "drink_name": null,
       "speak": true,
+      "ear_action": null,
+      "magic_audio": null,
       "next_input": {
         "mic_seconds": 8,
         "camera": "off",
@@ -19,8 +20,9 @@
       "reply": "先把会议留在门外，喝完再回去。",
       "mood": "supportive",
       "end": true,
-      "drink_name": "会议退散水",
       "speak": true,
+      "ear_action": null,
+      "magic_audio": null,
       "next_input": null
     }
   ],

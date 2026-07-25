@@ -1,6 +1,7 @@
 package ai.deskpara.waterbar
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -15,7 +16,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import ai.deskpara.waterbar.conversation.audio.hasPackagedHotwordModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -23,33 +23,38 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var conversationRuntime: AndroidConversationRuntime
     private val controller: StageController by viewModels()
-    private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        controller.onAudioPermissionChanged(granted)
+    private val demoPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        controller.onAudioPermissionChanged(grants[Manifest.permission.RECORD_AUDIO] == true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         conversationRuntime.lifecycleOwnerChanged(this)
         configureWindow()
         controller.bind(lifecycleScope)
-        requestAudioPermissionForPackagedModel()
+        requestDemoPermissions()
         setContent {
             val state by controller.uiState.collectAsStateWithLifecycle()
             WaterBarTheme {
                 BackHandler(enabled = state.adminVisible || state.active) {
                     if (state.adminVisible) controller.closeAdmin() else controller.stop()
                 }
-                WaterBarApp(state = state, controller = controller, onSensitiveChanged = ::setSecure)
+                WaterBarApp(state = state, controller = controller)
             }
         }
     }
 
-    private fun requestAudioPermissionForPackagedModel() {
-        if (assets.hasPackagedHotwordModel() &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
+    private fun requestDemoPermissions() {
+        val required = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.BLUETOOTH_SCAN)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (required.isNotEmpty()) demoPermissions.launch(required.toTypedArray())
     }
 
     override fun onResume() {
@@ -73,14 +78,6 @@ class MainActivity : ComponentActivity() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
-    private fun setSecure(enabled: Boolean) {
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }

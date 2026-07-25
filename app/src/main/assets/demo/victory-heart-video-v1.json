@@ -3,50 +3,129 @@
   "id": "victory-heart-video",
   "turns": [
     {
-      "reply": "今天有什么值得理直气壮地庆祝？",
-      "mood": "neutral",
+      "reply": "我是今天的猫娘调饮师，你今天开心吗？",
+      "mood": "happy",
       "end": false,
-      "drink_name": null,
       "speak": true,
+      "ear_action": null,
+      "magic_audio": null,
       "next_input": {
-        "mic_seconds": 8,
+        "mic_seconds": 6,
         "camera": "off",
         "camera_seconds": 0,
-        "prompt": "转写用户完成的事情。"
+        "prompt": "转写用户对今天心情的回答。"
       }
     },
     {
-      "reply": "行，让我看看你的胜利手势。",
+      "reply": "为了让你的饮料变得更好喝，我们现在要施展一个萌萌魔法，现在跟着我一起念。",
       "mood": "happy",
       "end": false,
-      "drink_name": null,
       "speak": true,
+      "ear_action": null,
+      "magic_audio": "moemoe",
       "next_input": {
-        "mic_seconds": 0,
+        "mic_seconds": 3,
         "camera": "video",
-        "camera_seconds": 2,
-        "prompt": "判断人物是否做出比心手势。"
+        "camera_seconds": 3,
+        "prompt": "判断用户是否清楚跟念 moemoe，并在画面中做出同步参与动作。"
       }
     },
     {
-      "reply": "确实有点东西，这杯你喝得理直气壮。",
+      "reply": "很好，下一句也要跟上哦。",
+      "mood": "happy",
+      "end": false,
+      "speak": true,
+      "ear_action": null,
+      "magic_audio": "nyanya",
+      "next_input": {
+        "mic_seconds": 3,
+        "camera": "video",
+        "camera_seconds": 3,
+        "prompt": "判断用户是否清楚跟念 nyanya，并在画面中做出同步参与动作。"
+      }
+    },
+    {
+      "reply": "刚才没跟上，再认真跟我念一次。",
+      "mood": "annoyed_cute",
+      "end": false,
+      "speak": true,
+      "ear_action": null,
+      "magic_audio": "nyanya",
+      "next_input": {
+        "mic_seconds": 3,
+        "camera": "video",
+        "camera_seconds": 3,
+        "prompt": "再次判断用户是否清楚跟念 nyanya，并在画面中做出同步参与动作。"
+      }
+    },
+    {
+      "reply": "这次对了，继续保持。",
+      "mood": "happy",
+      "end": false,
+      "speak": true,
+      "ear_action": null,
+      "magic_audio": "oishikunare",
+      "next_input": {
+        "mic_seconds": 3,
+        "camera": "video",
+        "camera_seconds": 3,
+        "prompt": "判断用户是否清楚跟念 oishikunare，并在画面中做出同步参与动作。"
+      }
+    },
+    {
+      "reply": "最后一句，要把魔法完整收好。",
+      "mood": "happy",
+      "end": false,
+      "speak": true,
+      "ear_action": null,
+      "magic_audio": "moemoekyuun",
+      "next_input": {
+        "mic_seconds": 3,
+        "camera": "video",
+        "camera_seconds": 3,
+        "prompt": "判断用户是否清楚跟念 moemoekyuun，并在画面中做出同步参与动作。"
+      }
+    },
+    {
+      "reply": "魔法完成，这杯现在肯定更好喝了。",
       "mood": "happy",
       "end": true,
-      "drink_name": "小胜利回血水",
       "speak": true,
+      "ear_action": null,
+      "magic_audio": null,
       "next_input": null
     }
   ],
   "perceptions": [
     {
       "status": "ok",
-      "observation": "用户说刚修好一个拖了两天的问题。",
-      "confidence": 0.98
+      "observation": "用户说今天心情不错，愿意继续互动。",
+      "confidence": 0.97
     },
     {
       "status": "ok",
-      "observation": "画面中的人物做出了清晰的比心手势。",
-      "confidence": 0.99
+      "observation": "用户清楚跟念了 moemoe，并有同步参与动作。",
+      "confidence": 0.96
+    },
+    {
+      "status": "ok",
+      "observation": "用户没有跟念 nyanya，画面中也没有明确参与动作。",
+      "confidence": 0.91
+    },
+    {
+      "status": "ok",
+      "observation": "用户这次清楚跟念了 nyanya，并有同步参与动作。",
+      "confidence": 0.96
+    },
+    {
+      "status": "ok",
+      "observation": "用户清楚跟念了 oishikunare，并有同步参与动作。",
+      "confidence": 0.95
+    },
+    {
+      "status": "ok",
+      "observation": "用户清楚跟念了 moemoekyuun，并有同步参与动作。",
+      "confidence": 0.98
     }
   ]
 }

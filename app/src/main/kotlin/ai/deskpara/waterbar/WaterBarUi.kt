@@ -1,6 +1,14 @@
 package ai.deskpara.waterbar
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -15,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
@@ -34,29 +43,42 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.deskpara.waterbar.stage.CharacterStage
 import ai.deskpara.waterbar.conversation.RuntimeMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 const val ADMIN_HOLD_MILLIS: Long = 2_000
+const val ACTIVATION_HOLD_MILLIS: Long = 1_000
+const val ACTIVATION_VISUAL_MILLIS: Int = 1_500
+private const val DEMO_CREDENTIAL_MAX_LENGTH = 2_048
 
 private val Ink = Color(0xFF252A33)
 private val Mint = Color(0xFFD9ECE8)
@@ -81,8 +103,7 @@ fun WaterBarTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun WaterBarApp(state: StageUiState, controller: StageController, onSensitiveChanged: (Boolean) -> Unit) {
-    LaunchedEffect(state.sensitive) { onSensitiveChanged(state.sensitive) }
+fun WaterBarApp(state: StageUiState, controller: StageController) {
     if (state.adminVisible) {
         AdminScreen(state.admin, controller)
     } else {
@@ -92,32 +113,69 @@ fun WaterBarApp(state: StageUiState, controller: StageController, onSensitiveCha
 
 @Composable
 private fun StageScreen(state: StageUiState, controller: StageController) {
+    var activationPressed by remember { mutableStateOf(false) }
+    val reveal = remember { Animatable(if (state.active) 1f else 0f) }
+    val ripple = remember { Animatable(0f) }
+    LaunchedEffect(state.active, state.startEnabled, activationPressed) {
+        when {
+            state.active -> {
+                val remainingMillis = ((1f - reveal.value) * ACTIVATION_VISUAL_MILLIS).toInt()
+                if (remainingMillis > 0) {
+                    reveal.animateTo(1f, tween(remainingMillis, easing = LinearEasing))
+                }
+            }
+            activationPressed && state.startEnabled -> {
+                reveal.animateTo(1f, tween(ACTIVATION_VISUAL_MILLIS, easing = LinearEasing))
+            }
+            else -> reveal.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(state.active, state.startEnabled, activationPressed) {
+        if (!state.active && activationPressed && state.startEnabled) {
+            ripple.animateTo(1f, tween(ACTIVATION_VISUAL_MILLIS, easing = LinearEasing))
+        } else {
+            ripple.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
             .background(Ink)
-            .holdAction(ADMIN_HOLD_MILLIS, controller::openAdmin)
             .testTag("stage"),
     ) {
-        CharacterStage(recipe = state.recipe, modifier = Modifier.fillMaxSize())
+        CharacterStage(recipe = state.recipe, modifier = Modifier.fillMaxSize(), revealProgress = reveal.value)
+        if (!state.active && state.startEnabled) {
+            ActivationTarget(
+                holdProgress = ripple.value,
+                onPressedChanged = { activationPressed = it },
+                onActivated = controller::startFromScreen,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            PrivacyStatus(state.indicator, Modifier.align(Alignment.TopStart))
+            PrivacyStatus(
+                indicator = state.indicator,
+                captureDurationSeconds = state.captureDurationSeconds,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
             Row(
                 modifier = Modifier.align(Alignment.TopEnd),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Quiet", color = Ink, fontWeight = FontWeight.SemiBold)
-                Switch(
-                    checked = state.quietMode,
-                    onCheckedChange = controller::setQuiet,
-                    modifier = Modifier.testTag("quiet-toggle"),
-                )
+                if (!state.active) {
+                    OutlinedButton(
+                        onClick = controller::openAdmin,
+                        modifier = Modifier.testTag("settings"),
+                    ) {
+                        Text("Settings")
+                    }
+                }
                 if (state.active) {
                     FilledIconButton(
                         onClick = controller::stop,
@@ -127,53 +185,55 @@ private fun StageScreen(state: StageUiState, controller: StageController) {
                     }
                 }
             }
-            if (!state.active) {
-                Button(
-                    onClick = controller::startFromScreen,
-                    enabled = state.startEnabled,
-                    modifier = Modifier.align(Alignment.CenterEnd).testTag("screen-start"),
-                    shape = RoundedCornerShape(6.dp),
-                ) {
-                    Text("Start")
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(0.72f)
-                    .padding(bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                state.waterName?.let {
-                    Text(it, color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
-                    Spacer(Modifier.height(4.dp))
-                }
-                state.subtitle?.let {
-                    Text(
-                        it,
-                        color = Paper,
-                        fontSize = 20.sp,
-                        letterSpacing = 0.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xCC252A33))
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
-                    )
-                }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(0.72f)
+                .padding(top = 80.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            state.subtitle?.let {
+                Text(
+                    it,
+                    color = Paper,
+                    fontSize = 20.sp,
+                    letterSpacing = 0.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xCC252A33))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag("subtitle"),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PrivacyStatus(indicator: PrivacyIndicator, modifier: Modifier = Modifier) {
+private fun PrivacyStatus(
+    indicator: PrivacyIndicator,
+    captureDurationSeconds: Int?,
+    modifier: Modifier = Modifier,
+) {
+    var remainingSeconds by remember(indicator, captureDurationSeconds) {
+        mutableIntStateOf(captureDurationSeconds ?: 0)
+    }
+    LaunchedEffect(indicator, captureDurationSeconds) {
+        remainingSeconds = captureDurationSeconds ?: 0
+        while (remainingSeconds > 0) {
+            delay(1_000)
+            remainingSeconds -= 1
+        }
+    }
     val (label, color) = when (indicator) {
         PrivacyIndicator.IDLE -> "Ready" to Color(0xFF39796C)
         PrivacyIndicator.ORIENTING -> "Starting" to Gold
-        PrivacyIndicator.LISTENING -> "Listening" to Coral
-        PrivacyIndicator.CAMERA -> "Camera" to Coral
+        PrivacyIndicator.LISTENING -> "Listening ${remainingSeconds}s" to Coral
+        PrivacyIndicator.CAMERA -> "Looking ${remainingSeconds}s" to Coral
         PrivacyIndicator.PROCESSING -> "Processing" to Gold
         PrivacyIndicator.SPEAKING -> "Speaking" to Color(0xFF39796C)
+        PrivacyIndicator.CASTING -> "Magic" to Coral
         PrivacyIndicator.CLEANUP -> "Closing" to Gold
         PrivacyIndicator.ERROR -> "Unavailable" to Coral
     }
@@ -192,12 +252,61 @@ private fun PrivacyStatus(indicator: PrivacyIndicator, modifier: Modifier = Modi
 }
 
 @Composable
+private fun ActivationTarget(
+    holdProgress: Float,
+    onPressedChanged: (Boolean) -> Unit,
+    onActivated: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(172.dp)
+            .semantics {
+                contentDescription = "Hold to start"
+                testTag = "activation-target"
+            }
+            .holdAction(
+                durationMillis = ACTIVATION_HOLD_MILLIS,
+                action = onActivated,
+                onPressedChanged = onPressedChanged,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val easedProgress = FastOutSlowInEasing.transform(holdProgress.coerceIn(0f, 1f))
+        Canvas(Modifier.fillMaxSize()) {
+            repeat(3) { index ->
+                val phase = (easedProgress * 1.4f - index * 0.2f).coerceIn(0f, 1f)
+                if (phase > 0f && phase < 1f) {
+                    drawCircle(
+                        color = Gold.copy(alpha = (1f - phase) * 0.68f),
+                        radius = size.minDimension * (0.14f + phase * 0.35f),
+                        style = Stroke(width = (4f - phase * 2f).coerceAtLeast(1f)),
+                    )
+                }
+            }
+        }
+        Image(
+            painter = painterResource(R.drawable.activation_fingerprint),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.width(96.dp).height(132.dp),
+        )
+    }
+}
+
+@Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun AdminScreen(admin: AdminUiState, controller: StageController) {
     val credentialState = rememberTextFieldState(admin.credential)
+    val ttsCredentialState = rememberTextFieldState(admin.ttsCredential)
     LaunchedEffect(credentialState) {
         snapshotFlow { credentialState.text.toString() }.collect { value ->
-            controller.updateAdmin { it.copy(credential = value.take(512)) }
+            controller.updateAdmin { it.copy(credential = value.take(DEMO_CREDENTIAL_MAX_LENGTH)) }
+        }
+    }
+    LaunchedEffect(ttsCredentialState) {
+        snapshotFlow { ttsCredentialState.text.toString() }.collect { value ->
+            controller.updateAdmin { it.copy(ttsCredential = value.take(DEMO_CREDENTIAL_MAX_LENGTH)) }
         }
     }
     Surface(Modifier.fillMaxSize().testTag("admin"), color = Ink) {
@@ -208,21 +317,47 @@ private fun AdminScreen(admin: AdminUiState, controller: StageController) {
                 .padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text("Operator settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Supervised access - no authentication", color = Gold)
                 AdminTextField("Model base URL", admin.modelBaseUrl) { value -> controller.updateAdmin { it.copy(modelBaseUrl = value) } }
                 AdminTextField("Model ID", admin.modelId) { value -> controller.updateAdmin { it.copy(modelId = value) } }
+                AdminTextField("Multimodal model ID", admin.perceptionModelId) { value ->
+                    controller.updateAdmin { it.copy(perceptionModelId = value) }
+                }
                 AdminTextField("TTS URL", admin.ttsUrl) { value -> controller.updateAdmin { it.copy(ttsUrl = value) } }
                 OutlinedSecureTextField(
                     state = credentialState,
-                    label = { Text("Credential") },
+                    label = { Text(if (admin.credentialStatus.modelConfigured) "Model credential (configured)" else "Model credential") },
                     textObfuscationMode = TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth().testTag("credential"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clearAndSetSemantics {
+                            contentDescription = "Model credential input"
+                            testTag = "credential"
+                        },
+                )
+                OutlinedSecureTextField(
+                    state = ttsCredentialState,
+                    label = { Text(if (admin.credentialStatus.ttsConfigured) "TTS credential (configured)" else "TTS credential") },
+                    textObfuscationMode = TextObfuscationMode.Hidden,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clearAndSetSemantics {
+                            contentDescription = "TTS credential input"
+                            testTag = "tts-credential"
+                        },
                 )
             }
-            Column(Modifier.weight(0.72f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.weight(0.72f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text("Runtime", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 SingleChoiceSegmentedButtonRow {
                     RuntimeMode.entries.forEachIndexed { index, mode ->
@@ -283,16 +418,25 @@ private fun AdminTextField(label: String, value: String, onValueChange: (String)
     )
 }
 
-private fun Modifier.holdAction(durationMillis: Long, action: () -> Unit): Modifier = pointerInput(durationMillis, action) {
+private fun Modifier.holdAction(
+    durationMillis: Long,
+    action: () -> Unit,
+    onPressedChanged: (Boolean) -> Unit = {},
+): Modifier = pointerInput(durationMillis, action, onPressedChanged) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
-        val heldForDuration = withTimeoutOrNull(durationMillis) {
-            waitForUpOrCancellation()
-            false
-        } ?: true
-        if (heldForDuration) {
-            action()
-            waitForUpOrCancellation()
+        onPressedChanged(true)
+        try {
+            val heldForDuration = withTimeoutOrNull(durationMillis) {
+                waitForUpOrCancellation()
+                false
+            } ?: true
+            if (heldForDuration) {
+                action()
+                waitForUpOrCancellation()
+            }
+        } finally {
+            onPressedChanged(false)
         }
     }
 }

@@ -14,6 +14,7 @@ class MediaPolicyTest {
         assertTrue(MediaPolicy.evaluate(listOf(audio(), image())).accepted)
         assertTrue(MediaPolicy.evaluate(listOf(audio(), video(bytes = 3_500L * 1024))).accepted)
         assertTrue(MediaPolicy.evaluate(listOf(video()), serializedBodyBytes = 6L * 1024 * 1024).accepted)
+        assertTrue(MediaPolicy.evaluate(listOf(video(durationUs = MAX_VIDEO_DURATION_US))).accepted)
     }
 
     @Test
@@ -22,7 +23,7 @@ class MediaPolicyTest {
             video(audioTracks = 1),
             video(videoTracks = 2),
             video(durationUs = 899_999),
-            video(durationUs = 3_100_001),
+            video(durationUs = 10_100_001),
             video(width = 1281),
             video(width = 1000, height = 721),
             video(frameRate = 24.01),

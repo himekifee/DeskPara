@@ -1,4 +1,3 @@
-QuietModeChanged:true -> Idle@0 []
 ScreenStartRequested -> Starting@1 [ScheduleSessionTimeout@1:0:1,PrepareSession@1:0:2]
 SessionPrepared@1:0:2 -> RequestingTurn@1 [RequestTurn@1:1:3]
 TurnResponseReceived@1:1:3 -> SilentReply@1 [WaitSilentReply@1:1:4]

@@ -9,6 +9,7 @@ const val MAX_COMBINED_MEDIA_BYTES: Long = 4L * 1024 * 1024
 const val MAX_SERIALIZED_BODY_BYTES: Long = 6L * 1024 * 1024
 const val MAX_VIDEO_BIT_RATE: Int = 2_000_000
 const val MAX_VIDEO_FRAME_RATE: Double = 24.0
+const val MAX_VIDEO_DURATION_US: Long = 10_100_000L
 
 data class MediaInspection(
     val kind: MediaKind,
@@ -58,7 +59,7 @@ object MediaPolicy {
                             add("video-tracks")
                         }
                         if (width <= 0 || height <= 0 || maxOf(width, height) > 1280 || minOf(width, height) > 720 ||
-                            duration !in 900_000L..3_100_000L || !frameRate.isFinite() || frameRate <= 0.0 ||
+                            duration !in 900_000L..MAX_VIDEO_DURATION_US || !frameRate.isFinite() || frameRate <= 0.0 ||
                             frameRate > MAX_VIDEO_FRAME_RATE || bitRate !in 1..MAX_VIDEO_BIT_RATE ||
                             item.rotationDegrees != 0
                         ) {

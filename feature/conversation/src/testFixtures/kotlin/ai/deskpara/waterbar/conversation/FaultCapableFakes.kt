@@ -1,7 +1,9 @@
 package ai.deskpara.waterbar.conversation
 
 import ai.deskpara.waterbar.contracts.CameraInput
+import ai.deskpara.waterbar.contracts.EarAction
 import ai.deskpara.waterbar.contracts.NextInput
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
 import ai.deskpara.waterbar.domain.EffectToken
@@ -85,7 +87,6 @@ class FakePreparationPort(
 
     override suspend fun prepare(
         configuration: RuntimeConfiguration,
-        quietMode: Boolean,
         trigger: SessionTrigger,
     ): PortResult<Unit> {
         preparedMode = configuration.mode
@@ -129,6 +130,7 @@ class FakePlaybackPort : PlaybackPort {
         private set
     var stops: Int = 0
         private set
+    val magicAudio = mutableListOf<MagicAudio>()
 
     override suspend fun play(token: EffectToken, reply: String): PortResult<Unit> {
         plays += 1
@@ -138,6 +140,11 @@ class FakePlaybackPort : PlaybackPort {
     override suspend fun stop(): PortResult<Unit> {
         stops += 1
         return PortResult.Success(Unit)
+    }
+
+    override suspend fun playMagicAudio(token: EffectToken, audio: MagicAudio): PortResult<Unit> {
+        magicAudio += audio
+        return script.next(PortResult.Success(Unit))
     }
 }
 
@@ -201,10 +208,34 @@ enum class FakeEarFault { NONE, DISCONNECT_BEFORE_WRITE, QUEUE_OVERFLOW, LATCHED
 
 class FakeLegacyEarPort : LegacyEarPort {
     var fault: FakeEarFault = FakeEarFault.NONE
+    var delayMs: Long = 0
+    var preparations: Int = 0
+        private set
+    var completions: Int = 0
+        private set
+    var actionDelayMs: Long = 0
+    val actions = mutableListOf<EarAction>()
+    var actionCompletions: Int = 0
+        private set
 
-    override suspend fun prepareForSession(): PortResult<Unit> = when (fault) {
-        FakeEarFault.NONE -> PortResult.Success(Unit)
-        else -> PortResult.Failure(RuntimeFailure.PREPARATION_FAILED)
+    override suspend fun prepareForSession(): PortResult<Unit> {
+        preparations += 1
+        if (delayMs > 0) delay(delayMs)
+        completions += 1
+        return when (fault) {
+            FakeEarFault.NONE -> PortResult.Success(Unit)
+            else -> PortResult.Failure(RuntimeFailure.PREPARATION_FAILED)
+        }
+    }
+
+    override suspend fun playAction(action: EarAction): PortResult<Unit> {
+        actions += action
+        if (actionDelayMs > 0) delay(actionDelayMs)
+        actionCompletions += 1
+        return when (fault) {
+            FakeEarFault.NONE -> PortResult.Success(Unit)
+            else -> PortResult.Failure(RuntimeFailure.PREPARATION_FAILED)
+        }
     }
 }
 
@@ -212,11 +243,21 @@ enum class FakeDirectionFault { NONE, DISCONNECT_BEFORE_ACK, NACK, LOW_CONFIDENC
 
 class FakeDirectionDockPort : DirectionDockPort {
     var fault: FakeDirectionFault = FakeDirectionFault.NONE
+    var delayMs: Long = 0
+    var orientations: Int = 0
+        private set
+    var completions: Int = 0
+        private set
 
-    override suspend fun orientOnce(): PortResult<DirectionObservation> = when (fault) {
-        FakeDirectionFault.NONE -> PortResult.Success(DirectionObservation("center", 92))
-        FakeDirectionFault.LOW_CONFIDENCE -> PortResult.Success(DirectionObservation("unknown", 40))
-        else -> PortResult.Failure(RuntimeFailure.PREPARATION_FAILED)
+    override suspend fun orientOnce(): PortResult<DirectionObservation> {
+        orientations += 1
+        if (delayMs > 0) delay(delayMs)
+        completions += 1
+        return when (fault) {
+            FakeDirectionFault.NONE -> PortResult.Success(DirectionObservation("center", 92))
+            FakeDirectionFault.LOW_CONFIDENCE -> PortResult.Success(DirectionObservation("unknown", 40))
+            else -> PortResult.Failure(RuntimeFailure.PREPARATION_FAILED)
+        }
     }
 }
 

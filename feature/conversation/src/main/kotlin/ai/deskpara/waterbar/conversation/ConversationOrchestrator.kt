@@ -1,6 +1,7 @@
 package ai.deskpara.waterbar.conversation
 
 import ai.deskpara.waterbar.contracts.ContractViolationException
+import ai.deskpara.waterbar.contracts.EarAction
 import ai.deskpara.waterbar.contracts.PerceptionResultFactory
 import ai.deskpara.waterbar.contracts.TurnResponseFactory
 import ai.deskpara.waterbar.domain.CaptureFailureReason
@@ -13,11 +14,13 @@ import ai.deskpara.waterbar.domain.DockFailureReason
 import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.PerceptionFailureReason
 import ai.deskpara.waterbar.domain.PlaybackFailureReason
+import ai.deskpara.waterbar.domain.SessionGeneration
 import ai.deskpara.waterbar.domain.SessionTrigger
 import ai.deskpara.waterbar.domain.TurnFailureReason
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 
 data class TraceEntry(
     val event: String,
@@ -42,8 +46,6 @@ interface ConversationRuntime {
 
     fun start(configuration: RuntimeConfiguration, trigger: SessionTrigger = SessionTrigger.SCREEN)
 
-    fun setQuiet(enabled: Boolean)
-
     fun cancel()
 
     fun lifecycleStopped()
@@ -56,19 +58,22 @@ interface ConversationRuntime {
 class ConversationOrchestrator(
     private val scope: CoroutineScope,
     private val environment: ConversationEnvironment,
-    initialQuietMode: Boolean = false,
     initialRecoveryResourceKinds: Set<String> = emptySet(),
+    hotwordEnabled: Boolean = true,
 ) : ConversationRuntime, Closeable {
     private val events = Channel<ConversationEvent>(Channel.UNLIMITED)
     private val mutableState = MutableStateFlow<ConversationState>(
-        ConversationState.Idle(quietMode = initialQuietMode, hotwordArmed = initialRecoveryResourceKinds.isEmpty()),
+        ConversationState.Idle(hotwordArmed = initialRecoveryResourceKinds.isEmpty()),
     )
     private val mutableFailure = MutableStateFlow<RuntimeFailure?>(null)
     private val mutableTrace = MutableStateFlow<List<TraceEntry>>(emptyList())
     private var configuration = RuntimeConfiguration(RuntimeMode.OFFLINE)
-    private var quietMode = initialQuietMode
     private val effectJobs = mutableMapOf<EffectToken, Job>()
     private val terminalTokens = ConcurrentHashMap.newKeySet<EffectToken>()
+    private val dockPreparationLock = Any()
+    private var dockPreparation: DockPreparation? = null
+    private val earActionLock = Any()
+    private var earActionPlayback: EarActionPlayback? = null
     private val actor: Job
 
     override val state: StateFlow<ConversationState> = mutableState.asStateFlow()
@@ -77,8 +82,10 @@ class ConversationOrchestrator(
 
     init {
         actor = scope.launch {
-            launch {
-                environment.hotword.detections().collect { nowMs -> events.send(ConversationEvent.HotwordDetected(nowMs)) }
+            if (hotwordEnabled) {
+                launch {
+                    environment.hotword.detections().collect { nowMs -> events.send(ConversationEvent.HotwordDetected(nowMs)) }
+                }
             }
             for (event in events) process(event)
         }
@@ -100,11 +107,6 @@ class ConversationOrchestrator(
         )
     }
 
-    override fun setQuiet(enabled: Boolean) {
-        quietMode = enabled
-        dispatch(ConversationEvent.QuietModeChanged(enabled))
-    }
-
     override fun cancel() = dispatch(ConversationEvent.UserCancelled)
 
     override fun lifecycleStopped() = dispatch(ConversationEvent.LifecycleStopped)
@@ -114,6 +116,8 @@ class ConversationOrchestrator(
     fun inject(event: ConversationEvent) = dispatch(event)
 
     override fun close() {
+        cancelDockPreparation()
+        cancelEarActionPlayback()
         effectJobs.values.forEach(Job::cancel)
         effectJobs.clear()
         events.close()
@@ -127,6 +131,8 @@ class ConversationOrchestrator(
     private fun process(event: ConversationEvent) {
         val transition = ConversationReducer.reduce(mutableState.value, event)
         mutableState.value = transition.state
+        cancelDockPreparationOutside(transition.state.generation)
+        cancelEarActionPlaybackIfClosing(transition.state)
         mutableTrace.update { entries ->
             entries + TraceEntry(event.label(), transition.state.label(), transition.effects.map(ConversationEffect::label))
         }
@@ -153,9 +159,13 @@ class ConversationOrchestrator(
                     effect.token,
                     ConversationEvent.TurnRequestFailed(effect.token, TurnFailureReason.NETWORK),
                 )
-                is ConversationEffect.PlayReply, is ConversationEffect.StopPlaybackAndComplete -> terminal(
+                is ConversationEffect.PlayReply -> terminal(
                     effect.token,
                     ConversationEvent.ReplyFailed(effect.token, PlaybackFailureReason.PLAYER_ERROR),
+                )
+                is ConversationEffect.PlayMagicAudio -> terminal(
+                    effect.token,
+                    ConversationEvent.MagicAudioFailed(effect.token, PlaybackFailureReason.PLAYER_ERROR),
                 )
                 is ConversationEffect.WaitSilentReply -> terminal(
                     effect.token,
@@ -192,13 +202,11 @@ class ConversationOrchestrator(
             is ConversationEffect.RequestTurn -> requestTurn(effect)
             is ConversationEffect.PlayReply -> play(effect)
             is ConversationEffect.WaitSilentReply -> {
+                startEarActionPlayback(effect.token.generation, effect.earAction)
                 environment.timers.replyDwell(effect.durationMs)
                 terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
             }
-            is ConversationEffect.StopPlaybackAndComplete -> {
-                environment.playback.stop()
-                terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
-            }
+            is ConversationEffect.PlayMagicAudio -> playMagicAudio(effect)
             is ConversationEffect.CaptureInput -> capture(effect)
             is ConversationEffect.RequestPerception -> perceive(effect)
             is ConversationEffect.CleanupSession -> cleanup(effect)
@@ -215,7 +223,7 @@ class ConversationOrchestrator(
             terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
             return
         }
-        val prepared = environment.preparation.prepare(configuration, quietMode, effect.trigger)
+        val prepared = environment.preparation.prepare(configuration, effect.trigger)
         if (prepared is PortResult.Failure) {
             fail(prepared.reason)
             terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
@@ -227,13 +235,56 @@ class ConversationOrchestrator(
             terminal(effect.token, ConversationEvent.SessionPreparationFailed(effect.token))
             return
         }
-        if (environment.ears.prepareForSession() is PortResult.Failure) {
-            dispatch(ConversationEvent.DockFailed(DockFailureReason.UNAVAILABLE))
-        }
-        if (environment.direction.orientOnce() is PortResult.Failure) {
-            dispatch(ConversationEvent.DockFailed(DockFailureReason.UNAVAILABLE))
-        }
+        startDockPreparation(effect.token.generation)
         terminal(effect.token, ConversationEvent.SessionPrepared(effect.token))
+    }
+
+    private fun startDockPreparation(generation: SessionGeneration) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            supervisorScope {
+                launch { prepareDock(generation) { environment.ears.prepareForSession() } }
+                launch { prepareDock(generation) { environment.direction.orientOnce() } }
+            }
+        }
+        synchronized(dockPreparationLock) {
+            dockPreparation?.job?.cancel()
+            dockPreparation = DockPreparation(generation, job)
+        }
+        job.invokeOnCompletion {
+            synchronized(dockPreparationLock) {
+                if (dockPreparation?.job === job) dockPreparation = null
+            }
+        }
+        job.start()
+    }
+
+    private suspend fun prepareDock(generation: SessionGeneration, operation: suspend () -> PortResult<*>) {
+        val failed = try {
+            operation() is PortResult.Failure
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
+        if (failed && mutableState.value.generation == generation) {
+            dispatch(ConversationEvent.DockFailed(DockFailureReason.UNAVAILABLE))
+        }
+    }
+
+    private fun cancelDockPreparationOutside(generation: SessionGeneration) {
+        synchronized(dockPreparationLock) {
+            dockPreparation?.takeIf { it.generation != generation }?.let {
+                it.job.cancel()
+                dockPreparation = null
+            }
+        }
+    }
+
+    private fun cancelDockPreparation() {
+        synchronized(dockPreparationLock) {
+            dockPreparation?.job?.cancel()
+            dockPreparation = null
+        }
     }
 
     private suspend fun requestTurn(effect: ConversationEffect.RequestTurn) {
@@ -252,11 +303,66 @@ class ConversationOrchestrator(
     }
 
     private suspend fun play(effect: ConversationEffect.PlayReply) {
+        startEarActionPlayback(effect.token.generation, effect.earAction)
         when (val result = environment.playback.play(effect.token, effect.reply)) {
             is PortResult.Success -> terminal(effect.token, ConversationEvent.ReplyCompleted(effect.token))
             is PortResult.Failure -> {
                 fail(result.reason)
                 terminal(effect.token, ConversationEvent.ReplyFailed(effect.token, result.reason.toPlaybackFailure()))
+            }
+        }
+    }
+
+    private fun startEarActionPlayback(generation: SessionGeneration, action: EarAction?) {
+        if (action == null) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val failed = try {
+                environment.ears.playAction(action) is PortResult.Failure
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                true
+            }
+            if (failed && mutableState.value.generation == generation) {
+                dispatch(ConversationEvent.DockFailed(DockFailureReason.UNAVAILABLE))
+            }
+        }
+        synchronized(earActionLock) {
+            earActionPlayback?.job?.cancel()
+            earActionPlayback = EarActionPlayback(generation, job)
+        }
+        job.invokeOnCompletion {
+            synchronized(earActionLock) {
+                if (earActionPlayback?.job === job) earActionPlayback = null
+            }
+        }
+        job.start()
+    }
+
+    private fun cancelEarActionPlaybackIfClosing(state: ConversationState) {
+        if (state is ConversationState.ClosingCleanup || state is ConversationState.Cooldown ||
+            state is ConversationState.Idle || state is ConversationState.ErrorRecovery
+        ) {
+            cancelEarActionPlayback()
+        }
+    }
+
+    private fun cancelEarActionPlayback() {
+        synchronized(earActionLock) {
+            earActionPlayback?.job?.cancel()
+            earActionPlayback = null
+        }
+    }
+
+    private suspend fun playMagicAudio(effect: ConversationEffect.PlayMagicAudio) {
+        when (val result = environment.playback.playMagicAudio(effect.token, effect.audio)) {
+            is PortResult.Success -> terminal(effect.token, ConversationEvent.MagicAudioCompleted(effect.token))
+            is PortResult.Failure -> {
+                fail(result.reason)
+                terminal(
+                    effect.token,
+                    ConversationEvent.MagicAudioFailed(effect.token, result.reason.toPlaybackFailure()),
+                )
             }
         }
     }
@@ -317,6 +423,16 @@ class ConversationOrchestrator(
     private fun fail(reason: RuntimeFailure) {
         mutableFailure.value = reason
     }
+
+    private data class DockPreparation(
+        val generation: SessionGeneration,
+        val job: Job,
+    )
+
+    private data class EarActionPlayback(
+        val generation: SessionGeneration,
+        val job: Job,
+    )
 }
 
 private fun RuntimeFailure.toTurnFailure(): TurnFailureReason = when (this) {
@@ -354,6 +470,8 @@ private fun ConversationEvent.label(): String = when (this) {
     is ConversationEvent.TurnRequestFailed -> "TurnRequestFailed:${reason.name}@${token.label()}"
     is ConversationEvent.ReplyCompleted -> "ReplyCompleted@${token.label()}"
     is ConversationEvent.ReplyFailed -> "ReplyFailed:${reason.name}@${token.label()}"
+    is ConversationEvent.MagicAudioCompleted -> "MagicAudioCompleted@${token.label()}"
+    is ConversationEvent.MagicAudioFailed -> "MagicAudioFailed:${reason.name}@${token.label()}"
     is ConversationEvent.CaptureCompleted -> "CaptureCompleted@${token.label()}"
     is ConversationEvent.CaptureFailed -> "CaptureFailed:${reason.name}@${token.label()}"
     is ConversationEvent.PerceptionCompleted -> "PerceptionCompleted@${token.label()}"
@@ -365,7 +483,6 @@ private fun ConversationEvent.label(): String = when (this) {
     is ConversationEvent.CooldownElapsed -> "CooldownElapsed@${token.label()}"
     is ConversationEvent.HotwordDetected -> "HotwordDetected"
     is ConversationEvent.ScreenStartRequested -> "ScreenStartRequested"
-    is ConversationEvent.QuietModeChanged -> "QuietModeChanged:${enabled}"
     is ConversationEvent.DockFailed -> "DockFailed:${reason.name}"
     ConversationEvent.UserCancelled -> "UserCancelled"
     ConversationEvent.LifecycleStopped -> "LifecycleStopped"
@@ -380,6 +497,7 @@ private fun ConversationState.activeEffectTokens(): Set<EffectToken> = when (thi
     is ConversationState.RequestingTurn -> session.pendingEffects
     is ConversationState.Speaking -> session.pendingEffects
     is ConversationState.SilentReply -> session.pendingEffects
+    is ConversationState.PlayingMagicAudio -> session.pendingEffects
     is ConversationState.Capturing -> session.pendingEffects
     is ConversationState.Perceiving -> session.pendingEffects
     is ConversationState.ClosingCleanup -> setOf(cleanupToken)

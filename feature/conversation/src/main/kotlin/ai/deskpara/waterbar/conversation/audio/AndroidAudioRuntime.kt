@@ -4,10 +4,14 @@ import android.content.res.AssetManager
 import kotlinx.coroutines.CoroutineScope
 
 object AndroidAudioRuntime {
-    fun create(assetManager: AssetManager, scope: CoroutineScope): SingleOwnerAudio {
-        val detector = assetManager.loadSherpaHotwordModelOrNull()?.let { model ->
+    fun create(
+        assetManager: AssetManager,
+        scope: CoroutineScope,
+        hotwordEnabled: Boolean = true,
+    ): SingleOwnerAudio {
+        val detector = if (hotwordEnabled) assetManager.loadSherpaHotwordModelOrNull()?.let { model ->
             runCatching { SherpaKeywordDetector(assetManager, model) }.getOrNull()
-        }
+        } else null
         return SingleOwnerAudio(
             scope = scope,
             recorderFactory = PcmRecorderFactory(AndroidPcmRecorder::create),

@@ -1,5 +1,7 @@
 package ai.deskpara.waterbar.conversation
 
+import ai.deskpara.waterbar.contracts.EarAction
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
@@ -17,13 +19,15 @@ data class RuntimeConfiguration(
     val mode: RuntimeMode,
     val modelBaseUrl: String = "",
     val modelId: String = "",
+    val perceptionModelId: String = "",
     val credential: String = "",
     val ttsUrl: String = "https://deskpara.whitemirrors.ai/api/v1/tts",
     val ttsCredential: String = "",
 ) {
     fun isLiveConfigured(): Boolean =
         mode != RuntimeMode.LIVE ||
-            (modelBaseUrl.startsWith("https://") && modelId.isNotBlank() && credential.isNotBlank() &&
+            (modelBaseUrl.startsWith("https://") && modelId.isNotBlank() && perceptionModelId.isNotBlank() &&
+                credential.isNotBlank() &&
                 ttsUrl.startsWith("https://"))
 }
 
@@ -62,7 +66,6 @@ fun interface PermissionPort {
 fun interface SessionPreparationPort {
     suspend fun prepare(
         configuration: RuntimeConfiguration,
-        quietMode: Boolean,
         trigger: SessionTrigger,
     ): PortResult<Unit>
 }
@@ -77,6 +80,9 @@ fun interface PerceptionPort {
 
 fun interface PlaybackPort {
     suspend fun play(token: EffectToken, reply: String): PortResult<Unit>
+
+    suspend fun playMagicAudio(token: EffectToken, audio: MagicAudio): PortResult<Unit> =
+        PortResult.Failure(RuntimeFailure.TTS_FAILED)
 
     suspend fun stop(): PortResult<Unit> = PortResult.Success(Unit)
 }
@@ -132,6 +138,8 @@ class RealTimeTimerPort(private val clock: MonotonicClock) : TimerPort {
 
 fun interface LegacyEarPort {
     suspend fun prepareForSession(): PortResult<Unit>
+
+    suspend fun playAction(action: EarAction): PortResult<Unit> = PortResult.Success(Unit)
 }
 
 data class DirectionObservation(val sector: String, val confidence: Int)

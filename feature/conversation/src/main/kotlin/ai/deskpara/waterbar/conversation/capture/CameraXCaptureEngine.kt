@@ -69,12 +69,13 @@ class CameraXCaptureEngine(
     }
 
     override suspend fun video(seconds: Int, source: File, output: File): CameraCaptureResult = operation.withLock {
-        require(seconds in 1..3)
+        require(seconds in 1..10)
         if (!permission.ensureCameraPermission()) return@withLock CameraCaptureResult.PermissionDenied
         try {
             val cameraProvider = cameraProvider()
             val recorder = Recorder.Builder()
                 .setQualitySelector(QualitySelector.from(Quality.SD))
+                .setTargetVideoEncodingBitRate(TARGET_VIDEO_BIT_RATE)
                 .build()
             val capture = VideoCapture.Builder(recorder)
                 .setTargetRotation(targetRotation)
@@ -135,5 +136,9 @@ class CameraXCaptureEngine(
 
     private suspend fun unbind() {
         withContext(NonCancellable + Dispatchers.Main.immediate) { provider?.unbindAll() }
+    }
+
+    private companion object {
+        const val TARGET_VIDEO_BIT_RATE = 1_500_000
     }
 }

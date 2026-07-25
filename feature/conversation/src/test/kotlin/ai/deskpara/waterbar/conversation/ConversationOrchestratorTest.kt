@@ -1,7 +1,9 @@
 package ai.deskpara.waterbar.conversation
 
+import ai.deskpara.waterbar.contracts.EarAction
 import ai.deskpara.waterbar.domain.ConversationEvent
 import ai.deskpara.waterbar.domain.ConversationState
+import ai.deskpara.waterbar.domain.DomainModule
 import ai.deskpara.waterbar.domain.EffectId
 import ai.deskpara.waterbar.domain.EffectToken
 import ai.deskpara.waterbar.domain.SessionGeneration
@@ -24,7 +26,7 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationOrchestratorTest {
     @Test
-    fun `one hundred virtual sessions preserve cleanup and real cooldown accounting`() = runTest {
+    fun `one hundred virtual sessions preserve cleanup with immediate rearm`() = runTest {
         val scenario = scenarios.first { it.id == "stress-meeting-water" }
         val fakes = FaultCapableFakeEnvironment()
         val runtime = ConversationOrchestrator(this, fakes.ports)
@@ -40,7 +42,7 @@ class ConversationOrchestratorTest {
             assertEquals(index + 1, fakes.cleanup.cleanups)
         }
 
-        assertTrue(fakes.clock.nowMs() >= 100 * 15_000L)
+        assertEquals(0, DomainModule.COOLDOWN_DURATION_MS)
         runtime.close()
     }
 
@@ -77,7 +79,6 @@ class ConversationOrchestratorTest {
                 scenario.turns.forEach { fakes.turns.script.enqueue(FakeStep(PortResult.Success(it))) }
                 scenario.perceptions.forEach { fakes.perception.script.enqueue(FakeStep(PortResult.Success(it))) }
                 val runtime = ConversationOrchestrator(this, fakes.ports)
-                if (scenario.quiet) runtime.setQuiet(true)
                 runtime.start(RuntimeConfiguration(scenario.mode))
                 advanceUntilIdle()
 
@@ -170,6 +171,60 @@ class ConversationOrchestratorTest {
     }
 
     @Test
+    fun `slow Bluetooth preparation is concurrent and does not hold the first turn`() = runTest {
+        val fakes = FaultCapableFakeEnvironment()
+        fakes.ears.delayMs = 10_000
+        fakes.direction.delayMs = 10_000
+        fakes.turns.script.enqueue(FakeStep(PortResult.Success(terminalTurn), delayMs = 20_000))
+        val runtime = ConversationOrchestrator(this, fakes.ports)
+
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        runCurrent()
+
+        assertInstanceOf(ConversationState.RequestingTurn::class.java, runtime.state.value)
+        assertEquals(1, fakes.turns.requests)
+        assertEquals(1, fakes.ears.preparations)
+        assertEquals(1, fakes.direction.orientations)
+        assertEquals(0, fakes.ears.completions)
+        assertEquals(0, fakes.direction.completions)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, fakes.ears.completions)
+        assertEquals(1, fakes.direction.completions)
+
+        runtime.cancel()
+        advanceUntilIdle()
+        assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+        runtime.close()
+    }
+
+    @Test
+    fun `slow model selected ear action cannot hold reply playback or cleanup`() = runTest {
+        val fakes = FaultCapableFakeEnvironment()
+        fakes.ears.actionDelayMs = 10_000
+        fakes.turns.script.enqueue(FakeStep(PortResult.Success(terminalTurnWithEarAction)))
+        fakes.playback.script.enqueue(FakeStep(PortResult.Success(Unit), delayMs = 1_000))
+        val runtime = ConversationOrchestrator(this, fakes.ports)
+
+        runtime.start(RuntimeConfiguration(RuntimeMode.OFFLINE))
+        runCurrent()
+
+        assertInstanceOf(ConversationState.Speaking::class.java, runtime.state.value)
+        assertEquals(listOf(EarAction.HAPPY), fakes.ears.actions)
+        assertEquals(1, fakes.playback.plays)
+        assertEquals(0, fakes.ears.actionCompletions)
+
+        advanceTimeBy(1_000)
+        advanceUntilIdle()
+
+        assertInstanceOf(ConversationState.Idle::class.java, runtime.state.value)
+        assertEquals(0, fakes.ears.actionCompletions)
+        assertEquals(1, fakes.cleanup.cleanups)
+        runtime.close()
+    }
+
+    @Test
     fun `late cancellation-resistant callback cannot mutate a newer session`() = runTest {
         val fakes = FaultCapableFakeEnvironment()
         val stubborn = object : TurnPort {
@@ -253,7 +308,6 @@ class ConversationOrchestratorTest {
     private data class Scenario(
         val id: String,
         val mode: RuntimeMode,
-        val quiet: Boolean,
         val turns: List<String>,
         val perceptions: List<String>,
         val expectedCaptures: Int,
@@ -266,10 +320,12 @@ class ConversationOrchestratorTest {
     )
 
     private companion object {
-        val openingTurn = """{"reply":"说吧，我听着呢。","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":8,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}"""
-        val videoTurn = """{"reply":"让我看看你的胜利手势。","mood":"happy","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":0,"camera":"video","camera_seconds":2,"prompt":"判断人物是否做出比心手势。"}}"""
-        val terminalTurn = """{"reply":"行啦，喝一口再走。","mood":"happy","end":true,"drink_name":"今日胜利水","speak":true,"next_input":null}"""
-        val quietTurn = """{"reply":"收到，我闭嘴，你休息。","mood":"quiet","end":true,"drink_name":"安静回血水","speak":false,"next_input":null}"""
+        val openingTurn = """{"reply":"说吧，我听着呢。","mood":"neutral","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":8,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}"""
+        val videoTurn = """{"reply":"让我看看你的胜利手势。","mood":"happy","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":0,"camera":"video","camera_seconds":2,"prompt":"判断人物是否做出比心手势。"}}"""
+        val terminalTurn = """{"reply":"行啦，喝一口再走。","mood":"happy","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}"""
+        val terminalTurnWithEarAction =
+            """{"reply":"行啦，喝一口再走。","mood":"happy","end":true,"speak":true,"ear_action":"happy","magic_audio":null,"next_input":null}"""
+        val quietTurn = """{"reply":"收到，我闭嘴，你休息。","mood":"quiet","end":true,"speak":false,"ear_action":null,"magic_audio":null,"next_input":null}"""
         val perception = """{"status":"ok","observation":"用户完成了重要工作。","confidence":0.92}"""
         val heartPerception = """{"status":"ok","observation":"人物做出了清晰的比心手势。","confidence":0.98}"""
 
@@ -277,7 +333,6 @@ class ConversationOrchestratorTest {
             Scenario(
                 id = "stress-meeting-water",
                 mode = RuntimeMode.OFFLINE,
-                quiet = false,
                 turns = listOf(openingTurn, terminalTurn),
                 perceptions = listOf(perception),
                 expectedCaptures = 1,
@@ -286,7 +341,6 @@ class ConversationOrchestratorTest {
             Scenario(
                 id = "victory-heart-video",
                 mode = RuntimeMode.DEMO,
-                quiet = false,
                 turns = listOf(openingTurn, videoTurn, terminalTurn),
                 perceptions = listOf(perception, heartPerception),
                 expectedCaptures = 2,
@@ -295,7 +349,6 @@ class ConversationOrchestratorTest {
             Scenario(
                 id = "quiet-no-speech",
                 mode = RuntimeMode.OFFLINE,
-                quiet = true,
                 turns = listOf(quietTurn),
                 perceptions = emptyList(),
                 expectedCaptures = 0,

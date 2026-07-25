@@ -6,6 +6,7 @@ import ai.deskpara.waterbar.conversation.PortResult
 import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.conversation.audio.AudioCaptureResult
 import ai.deskpara.waterbar.domain.MediaKind
+import ai.deskpara.waterbar.domain.DomainModule
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,14 +65,15 @@ class PrivacyCaptureCoordinatorTest {
     }
 
     @Test
-    fun permissionDenialAndThirdCameraRequestFailClosed() = runTest {
+    fun permissionDenialAndCameraRequestBeyondSessionLimitFailClosed() = runTest {
         val denied = coordinator(camera = fakeCamera { CameraCaptureResult.PermissionDenied })
             .capture(request(0, "image", 0))
         assertEquals(PortResult.Failure(RuntimeFailure.CAPTURE_DENIED), denied)
 
         val coordinator = coordinator()
-        assertTrue(coordinator.capture(request(0, "image", 0)) is PortResult.Success)
-        assertTrue(coordinator.capture(request(0, "image", 0)) is PortResult.Success)
+        repeat(DomainModule.MAX_CAMERA_CAPTURES) {
+            assertTrue(coordinator.capture(request(0, "image", 0)) is PortResult.Success)
+        }
         assertEquals(
             PortResult.Failure(RuntimeFailure.CAPTURE_FAILED),
             coordinator.capture(request(0, "image", 0)),
@@ -152,6 +154,6 @@ class PrivacyCaptureCoordinatorTest {
     }
 
     private fun request(mic: Int, camera: String, seconds: Int): NextInput = TurnResponseFactory.parse(
-        """{"reply":"请配合一下。","mood":"neutral","end":false,"drink_name":null,"speak":false,"next_input":{"mic_seconds":$mic,"camera":"$camera","camera_seconds":$seconds,"prompt":"观察测试输入。"}}""",
+        """{"reply":"请配合一下。","mood":"neutral","end":false,"speak":false,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":$mic,"camera":"$camera","camera_seconds":$seconds,"prompt":"观察测试输入。"}}""",
     ).nextInput!!
 }

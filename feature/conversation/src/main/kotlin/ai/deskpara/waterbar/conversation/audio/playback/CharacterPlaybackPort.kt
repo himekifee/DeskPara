@@ -1,7 +1,10 @@
 package ai.deskpara.waterbar.conversation.audio.playback
 
+import android.content.res.AssetManager
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.conversation.PlaybackPort
 import ai.deskpara.waterbar.conversation.PortResult
+import ai.deskpara.waterbar.conversation.RuntimeFailure
 import ai.deskpara.waterbar.conversation.audio.SingleOwnerAudio
 import ai.deskpara.waterbar.gateway.tts.TtsGateway
 import ai.deskpara.waterbar.gateway.tts.TtsRequest
@@ -37,6 +40,30 @@ fun interface FallbackWavSource {
     fun load(): ByteArray?
 }
 
+fun interface MagicAudioSource {
+    fun load(audio: MagicAudio): ByteArray?
+
+    companion object {
+        val NONE = MagicAudioSource { null }
+    }
+}
+
+class AssetMagicAudioSource(private val assets: AssetManager) : MagicAudioSource {
+    override fun load(audio: MagicAudio): ByteArray? = runCatching {
+        assets.open("magic/${audio.assetName()}.wav").use { input ->
+            input.readNBytes(CharacterPlaybackPort.MAX_STORED_WAV_BYTES + 1)
+                .takeIf { it.size <= CharacterPlaybackPort.MAX_STORED_WAV_BYTES }
+        }
+    }.getOrNull()
+
+    private fun MagicAudio.assetName(): String = when (this) {
+        MagicAudio.MOEMOE -> "moemoe"
+        MagicAudio.NYANYA -> "nyanya"
+        MagicAudio.OISHIKUNARE -> "oishikunare"
+        MagicAudio.MOEMOEKYUUN -> "moemoekyuun"
+    }
+}
+
 interface WavPlayer {
     suspend fun play(file: File): Boolean
     fun stop()
@@ -48,6 +75,7 @@ class CharacterPlaybackPort(
     private val player: WavPlayer,
     private val audioGate: PlaybackAudioGate,
     private val fallback: FallbackWavSource,
+    private val magicAudioSource: MagicAudioSource = MagicAudioSource.NONE,
     private val mouthCycle: MouthCycle = MouthCycle.NONE,
     private val dwell: suspend (Long) -> Unit = { delay(it) },
     private val effectId: () -> String = { UUID.randomUUID().toString() },
@@ -62,15 +90,29 @@ class CharacterPlaybackPort(
 
     suspend fun play(reply: String): PortResult<Unit> = play(reply, effectId())
 
+    override suspend fun playMagicAudio(token: EffectToken, audio: MagicAudio): PortResult<Unit> {
+        val completion = beginPlayback()
+        var gateActive = false
+        var mouthActive = false
+        try {
+            audioGate.setPlaybackActive(true)
+            gateActive = true
+            mouthCycle.setSpeaking(true)
+            mouthActive = true
+            val played = playBytes(runCatching { magicAudioSource.load(audio) }.getOrNull())
+            return if (played) PortResult.Success(Unit) else PortResult.Failure(RuntimeFailure.TTS_FAILED)
+        } catch (cancelled: CancellationException) {
+            player.stop()
+            throw cancelled
+        } finally {
+            finishPlayback(completion, gateActive, mouthActive)
+        }
+    }
+
     private suspend fun play(reply: String, requestId: String): PortResult<Unit> {
         require(reply.isNotBlank() && reply.codePointCount(0, reply.length) in 1..80)
         require('\r' !in reply && '\n' !in reply)
-        val completion = CompletableDeferred<Unit>()
-        synchronized(stateLock) {
-            check(activeCompletion == null) { "playback already active" }
-            activeCompletion = completion
-            stopRequested = false
-        }
+        val completion = beginPlayback()
         var gateActive = false
         var mouthActive = false
         try {
@@ -90,21 +132,7 @@ class CharacterPlaybackPort(
             player.stop()
             throw cancelled
         } finally {
-            player.stop()
-            val file = synchronized(stateLock) {
-                activeCompletion = null
-                activeFile.also { activeFile = null }
-            }
-            file?.let(store::delete)
-            try {
-                if (mouthActive) mouthCycle.setSpeaking(false)
-            } finally {
-                try {
-                    if (gateActive) audioGate.setPlaybackActive(false)
-                } finally {
-                    completion.complete(Unit)
-                }
-            }
+            finishPlayback(completion, gateActive, mouthActive)
         }
     }
 
@@ -132,6 +160,36 @@ class CharacterPlaybackPort(
     }
 
     private fun isStopRequested(): Boolean = synchronized(stateLock) { stopRequested }
+
+    private fun beginPlayback(): CompletableDeferred<Unit> = CompletableDeferred<Unit>().also { completion ->
+        synchronized(stateLock) {
+            check(activeCompletion == null) { "playback already active" }
+            activeCompletion = completion
+            stopRequested = false
+        }
+    }
+
+    private suspend fun finishPlayback(
+        completion: CompletableDeferred<Unit>,
+        gateActive: Boolean,
+        mouthActive: Boolean,
+    ) {
+        player.stop()
+        val file = synchronized(stateLock) {
+            activeCompletion = null
+            activeFile.also { activeFile = null }
+        }
+        file?.let(store::delete)
+        try {
+            if (mouthActive) mouthCycle.setSpeaking(false)
+        } finally {
+            try {
+                if (gateActive) audioGate.setPlaybackActive(false)
+            } finally {
+                completion.complete(Unit)
+            }
+        }
+    }
 
     companion object {
         const val STOP_JOIN_MS = 500L

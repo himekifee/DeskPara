@@ -1,5 +1,6 @@
 package ai.deskpara.waterbar.conversation.audio.playback
 
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.conversation.PortResult
 import ai.deskpara.waterbar.gateway.tts.TtsFailure
 import ai.deskpara.waterbar.gateway.tts.TtsGateway
@@ -56,6 +57,33 @@ class CharacterPlaybackPortTest {
         assertEquals(1, player.played.size)
         assertTrue(player.played.single().contentEquals(fallback))
         assertTrue(File(temporary, "fallback").listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun prerecordedMagicAudioUsesPackagedBytesWithoutCallingTts() = runBlocking {
+        val events = CopyOnWriteArrayList<String>()
+        val gateway = FakeTts(TtsResult.Failure(TtsFailure.SERVER_ERROR))
+        val player = FakePlayer(events)
+        val store = EphemeralTtsWavStore(File(temporary, "magic"))
+        val cue = playableWav(sampleCount = 24)
+        val port = CharacterPlaybackPort(
+            tts = gateway,
+            store = store,
+            player = player,
+            audioGate = PlaybackAudioGate { active -> events += "audio:$active" },
+            fallback = FallbackWavSource { null },
+            magicAudioSource = MagicAudioSource { cue },
+        )
+
+        val token = ai.deskpara.waterbar.domain.EffectToken(
+            ai.deskpara.waterbar.domain.SessionGeneration(1),
+            ai.deskpara.waterbar.domain.TurnOrdinal(2),
+            ai.deskpara.waterbar.domain.EffectId(3),
+        )
+        assertEquals(PortResult.Success(Unit), port.playMagicAudio(token, MagicAudio.NYANYA))
+        assertTrue(gateway.requests.isEmpty())
+        assertTrue(player.played.single().contentEquals(cue))
+        assertTrue(File(temporary, "magic").listFiles().isNullOrEmpty())
     }
 
     @Test

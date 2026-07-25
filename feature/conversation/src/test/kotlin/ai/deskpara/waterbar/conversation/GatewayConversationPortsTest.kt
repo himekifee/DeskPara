@@ -20,6 +20,11 @@ import ai.deskpara.waterbar.gateway.model.ModelGateway
 import ai.deskpara.waterbar.gateway.model.PerceptionGatewayRequest
 import ai.deskpara.waterbar.gateway.model.TurnGatewayRequest
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -44,8 +49,33 @@ class GatewayConversationPortsTest {
         assertTrue(perception is PortResult.Success)
         assertEquals("7:2:9", gateway.turnRequest?.effectId)
         assertEquals("7:2:9", gateway.perceptionRequest?.effectId)
+        assertEquals(MODEL_SYSTEM_PROMPT, gateway.turnRequest?.systemPrompt)
+        assertEquals(PERCEPTION_SYSTEM_INSTRUCTION, gateway.perceptionRequest?.systemInstruction)
         TurnResponseFactory.parse((turn as PortResult.Success).value)
-        PerceptionResultFactory.parse((perception as PortResult.Success).value)
+        assertEquals(
+            "Omni 自由文本观察。",
+            PerceptionResultFactory.parse((perception as PortResult.Success).value).observation,
+        )
+    }
+
+    @Test
+    fun `main prompt exposes schema matching strict runtime contract`() {
+        val turnSchema = Json.parseToJsonElement(MODEL_SYSTEM_PROMPT.schemaLine()).jsonObject
+        val turnProperties = turnSchema.getValue("properties").jsonObject
+        assertEquals(setOf("reply", "mood", "end", "speak", "ear_action", "magic_audio", "next_input"), turnProperties.keys)
+        assertEquals(turnProperties.keys, turnSchema.requiredFields())
+        assertEquals(setOf("type"), turnProperties.getValue("reply").jsonObject.keys)
+        assertEquals(
+            setOf("moemoe", "nyanya", "oishikunare", "moemoekyuun"),
+            turnProperties.getValue("magic_audio").jsonObject.getValue("anyOf").jsonArray[1]
+                .jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet(),
+        )
+        val nextInput = turnProperties.getValue("next_input").jsonObject.getValue("anyOf").jsonArray[1].jsonObject
+        assertEquals(setOf("mic_seconds", "camera", "camera_seconds", "prompt"), nextInput.requiredFields())
+        assertEquals(15, nextInput.getValue("properties").jsonObject.getValue("mic_seconds").jsonObject.getValue("maximum").jsonPrimitive.int)
+        assertEquals(10, nextInput.getValue("properties").jsonObject.getValue("camera_seconds").jsonObject.getValue("maximum").jsonPrimitive.int)
+        assertEquals("\\S", nextInput.getValue("properties").jsonObject.getValue("prompt").jsonObject.getValue("pattern").jsonPrimitive.content)
+
     }
 
     @Test
@@ -72,7 +102,11 @@ class GatewayConversationPortsTest {
         private val turnResult: GatewayResult<ai.deskpara.waterbar.contracts.TurnResponse> =
             GatewayResult.Success(TurnResponseFactory.create(turnDto)),
         private val perceptionResult: GatewayResult<ai.deskpara.waterbar.contracts.PerceptionResult> =
-            GatewayResult.Success(PerceptionResultFactory.create(PerceptionResultDto(PerceptionStatus.OK, "clear", 0.9))),
+            GatewayResult.Success(
+                PerceptionResultFactory.create(
+                    PerceptionResultDto(PerceptionStatus.OK, "Omni 自由文本观察。", 1.0),
+                ),
+            ),
     ) : ModelGateway {
         var turnRequest: TurnGatewayRequest? = null
         var perceptionRequest: PerceptionGatewayRequest? = null
@@ -87,8 +121,9 @@ class GatewayConversationPortsTest {
             reply = "说吧。",
             mood = Mood.NEUTRAL,
             end = false,
-            drinkName = null,
             speak = true,
+            earAction = null,
+            magicAudio = null,
             nextInput = NextInputDto(2, CameraInput.OFF, 0, "转写用户原话。"),
         )
 
@@ -96,5 +131,10 @@ class GatewayConversationPortsTest {
             "RIFF".encodeToByteArray().copyInto(it, 0)
             "WAVE".encodeToByteArray().copyInto(it, 8)
         }
+
+        fun String.schemaLine(): String = lineSequence().first { it.startsWith("{\"type\":\"object\"") }
+
+        fun kotlinx.serialization.json.JsonObject.requiredFields(): Set<String> =
+            getValue("required").jsonArray.map { it.jsonPrimitive.content }.toSet()
     }
 }

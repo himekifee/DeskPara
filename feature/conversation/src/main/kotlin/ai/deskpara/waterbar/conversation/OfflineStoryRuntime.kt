@@ -3,6 +3,7 @@ package ai.deskpara.waterbar.conversation
 import android.content.res.AssetManager
 import android.os.SystemClock
 import ai.deskpara.waterbar.contracts.CameraInput
+import ai.deskpara.waterbar.contracts.MagicAudio
 import ai.deskpara.waterbar.contracts.NextInput
 import ai.deskpara.waterbar.domain.CapturePayload
 import ai.deskpara.waterbar.domain.CloseReason
@@ -49,6 +50,10 @@ class OfflineStoryCatalog(private val readAsset: (String) -> String) {
 class OfflineStoryEnvironment(
     private val assetManager: AssetManager,
     hotword: HotwordPort = HotwordPort { emptyFlow() },
+    private val playMagicCue: suspend (EffectToken, MagicAudio) -> PortResult<Unit> = { _, _ ->
+        delay(1_200)
+        PortResult.Success(Unit)
+    },
 ) {
     private val catalog = OfflineStoryCatalog { path -> assetManager.open(path).bufferedReader().use { it.readText() } }
     private var story: OfflineStory? = null
@@ -78,6 +83,10 @@ class OfflineStoryEnvironment(
                 delay(1_200)
                 return PortResult.Success(Unit)
             }
+
+            override suspend fun playMagicAudio(token: EffectToken, audio: MagicAudio): PortResult<Unit> {
+                return playMagicCue(token, audio)
+            }
         },
         capture = CapturePort(::capture),
         cleanup = CleanupPort(::cleanup),
@@ -87,15 +96,10 @@ class OfflineStoryEnvironment(
 
     private suspend fun prepare(
         configuration: RuntimeConfiguration,
-        quietMode: Boolean,
         trigger: SessionTrigger,
     ): PortResult<Unit> {
         if (configuration.mode == RuntimeMode.LIVE) return PortResult.Failure(RuntimeFailure.LIVE_ADAPTER_UNAVAILABLE)
-        val id = when {
-            quietMode -> "quiet-no-speech"
-            configuration.mode == RuntimeMode.DEMO -> "victory-heart-video"
-            else -> "stress-meeting-water"
-        }
+        val id = if (configuration.mode == RuntimeMode.DEMO) "victory-heart-video" else "stress-meeting-water"
         return runCatching {
             story = catalog.load(id)
             turnIndex = 0

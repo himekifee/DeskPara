@@ -18,8 +18,9 @@ class TurnContent(TypedDict):
     reply: str
     mood: str
     end: bool
-    drink_name: str | None
     speak: bool
+    ear_action: str | None
+    magic_audio: str | None
     next_input: NextInput | None
 
 
@@ -61,8 +62,9 @@ def successful_response(request_body: bytes, wav_file: Path) -> SyntheticRespons
             "reply": "SYNTHETIC_NON_USER_REPLY",
             "mood": "neutral",
             "end": True,
-            "drink_name": "\u5408\u6210\u6d4b\u8bd5\u6c34",
             "speak": True,
+            "ear_action": None,
+            "magic_audio": None,
             "next_input": None,
         }
         return SyntheticResponse(200, "application/json", structured_response(content))
@@ -127,8 +129,9 @@ def response_for_route(request: SyntheticRequest) -> SyntheticResponse:
             "reply": "SYNTHETIC\rNON_USER_REPLY",
             "mood": "neutral",
             "end": True,
-            "drink_name": "\u5408\u6210\u6d4b\u8bd5\u6c34",
             "speak": True,
+            "ear_action": None,
+            "magic_audio": None,
             "next_input": None,
         }
         return SyntheticResponse(200, "application/json", structured_response(turn))
@@ -164,8 +167,9 @@ def nonterminal_turn(prompt: str) -> TurnContent:
         "reply": "SYNTHETIC_NON_USER_REPLY",
         "mood": "neutral",
         "end": False,
-        "drink_name": None,
         "speak": True,
+        "ear_action": None,
+        "magic_audio": None,
         "next_input": {
             "mic_seconds": 1,
             "camera": "off",

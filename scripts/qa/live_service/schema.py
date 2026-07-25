@@ -37,10 +37,6 @@ FORBIDDEN_PROMPT_PATTERNS = (
         re.IGNORECASE,
     ),
 )
-DRINK_NAME = re.compile(r"^[\u3400-\u4DBF\u4E00-\u9FFF]{3,9}水$")
-SENTENCE_TERMINATORS = frozenset(".。！？!?")
-
-
 class StrictModel(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         strict=True,
@@ -71,7 +67,7 @@ class ProviderEnvelope(StrictModel):
 class NextInput(StrictModel):
     mic_seconds: Annotated[int, Field(ge=0, le=15)]
     camera: str
-    camera_seconds: Annotated[int, Field(ge=0, le=3)]
+    camera_seconds: Annotated[int, Field(ge=0, le=10)]
     prompt: Annotated[str, Field(max_length=800)]
 
     @field_validator("camera")
@@ -84,7 +80,7 @@ class NextInput(StrictModel):
     @field_validator("prompt")
     @classmethod
     def safe_prompt(cls, value: str) -> str:
-        if any(pattern.search(value) for pattern in FORBIDDEN_PROMPT_PATTERNS):
+        if not value.strip() or any(pattern.search(value) for pattern in FORBIDDEN_PROMPT_PATTERNS):
             raise PydanticCustomError("prompt_policy", "prompt_policy")
         return value
 
@@ -101,33 +97,13 @@ class NextInput(StrictModel):
 
 
 class TurnResult(StrictModel):
-    reply: Annotated[str, Field(min_length=1, max_length=80)]
+    reply: str
     mood: str
     end: bool
-    drink_name: str | None
     speak: bool
+    ear_action: str | None
+    magic_audio: str | None
     next_input: NextInput | None
-
-    @field_validator("reply")
-    @classmethod
-    def valid_reply(cls, value: str) -> str:
-        if not value.strip() or "\r" in value or "\n" in value:
-            raise PydanticCustomError("reply_text", "reply_text")
-        terminators = [
-            index
-            for index, character in enumerate(value)
-            if character in SENTENCE_TERMINATORS
-        ]
-        if len(terminators) > 1 or (terminators and terminators[0] != len(value) - 1):
-            raise PydanticCustomError("reply_sentences", "reply_sentences")
-        return value
-
-    @field_validator("drink_name")
-    @classmethod
-    def valid_drink_name(cls, value: str | None) -> str | None:
-        if value is not None and not DRINK_NAME.fullmatch(value):
-            raise PydanticCustomError("drink_name", "drink_name")
-        return value
 
     @field_validator("mood")
     @classmethod
@@ -145,13 +121,43 @@ class TurnResult(StrictModel):
             raise PydanticCustomError("mood", "mood")
         return value
 
+    @field_validator("ear_action")
+    @classmethod
+    def valid_ear_action(cls, value: str | None) -> str | None:
+        allowed = {
+            "happy", "excited", "curious", "alert", "listen", "shy",
+            "mood_idle_a", "mood_idle_b", "mood_idle_c",
+            "mood_listen_a", "mood_listen_b", "mood_listen_c",
+            "mood_look_a", "mood_look_b", "mood_look_c",
+            "mood_think_a", "mood_think_b", "mood_think_c",
+            "mood_talk_a", "mood_talk_b", "mood_talk_c",
+            "mood_happy_a", "mood_happy_b", "mood_happy_c",
+            "mood_angry_a", "mood_angry_b", "mood_angry_c",
+            "mood_confuse_a", "mood_confuse_b", "mood_confuse_c",
+        }
+        if value is not None and value not in allowed:
+            raise PydanticCustomError("ear_action", "ear_action")
+        return value
+
+    @field_validator("magic_audio")
+    @classmethod
+    def valid_magic_audio(cls, value: str | None) -> str | None:
+        allowed = {"moemoe", "nyanya", "oishikunare", "moemoekyuun"}
+        if value is not None and value not in allowed:
+            raise PydanticCustomError("magic_audio", "magic_audio")
+        return value
+
     @model_validator(mode="after")
     def valid_turn_state(self) -> TurnResult:
         if self.end:
-            if self.next_input is not None or self.drink_name is None:
+            if self.next_input is not None or self.magic_audio is not None:
                 raise PydanticCustomError("terminal_turn", "terminal_turn")
         elif self.next_input is None:
             raise PydanticCustomError("nonterminal_turn", "nonterminal_turn")
+        elif self.magic_audio is not None and (
+            self.next_input.mic_seconds == 0 or self.next_input.camera != "video"
+        ):
+            raise PydanticCustomError("magic_audio_capture", "magic_audio_capture")
         return self
 
 

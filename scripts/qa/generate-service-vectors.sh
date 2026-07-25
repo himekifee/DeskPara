@@ -20,7 +20,7 @@ readonly audio_data image_data video_data
 jq -jcn \
     --arg model "$MODEL" \
     --arg system_prompt "SYNTHETIC_SYSTEM_PROMPT_NON_USER_V1" \
-    --arg history '{"classification":"synthetic_non_user","events":[{"type":"HOTWORD_DETECTED"}]}' \
+    --arg history '{"classification":"synthetic_non_user","events":[{"type":"SCREEN_HOLD_COMPLETED"}]}' \
     --slurpfile schema "$SCHEMA_ROOT/turn-response-v1.schema.json" \
     '{model:$model,messages:[{role:"system",content:$system_prompt},{role:"user",content:$history}],response_format:{type:"json_schema",json_schema:{name:"turn_response",strict:true,schema:$schema[0]}},stream:false}' \
     >"$REQUEST_ROOT/main-request.json"
@@ -39,7 +39,7 @@ write_perception() {
         --slurpfile schema "$SCHEMA_ROOT/perception-result-v1.schema.json" \
         '($media_parts | map(
           if . == "audio" then
-            {type:"input_audio",input_audio:{data:$audio_data,format:"wav"}}
+            {type:"input_audio",input_audio:{data:("data:audio/wav;base64," + $audio_data),format:"wav"}}
           elif . == "image" then
             {type:"image_url",image_url:{url:("data:image/jpeg;base64," + $image_data),detail:"low"}}
           else
@@ -52,7 +52,6 @@ write_perception() {
             {role:"system",content:$system_prompt},
             {role:"user",content:([{type:"text",text:$task_prompt}] + $parts)}
           ],
-          response_format:{type:"json_schema",json_schema:{name:"perception_result",strict:true,schema:$schema[0]}},
           stream:false
         }' \
         >"$REQUEST_ROOT/$vector_name-request.json"

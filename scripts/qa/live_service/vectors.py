@@ -52,7 +52,7 @@ def perception_request(
                 {
                     "type": "input_audio",
                     "input_audio": {
-                        "data": encoded_media["audio"],
+                        "data": f"data:audio/wav;base64,{encoded_media['audio']}",
                         "format": "wav",
                     },
                 }
@@ -130,7 +130,7 @@ def generate_vectors(repo_root: Path, output_root: Path) -> None:
                     },
                     {
                         "role": "user",
-                        "content": '{"classification":"synthetic_non_user","events":[{"type":"HOTWORD_DETECTED"}]}',
+                        "content": '{"classification":"synthetic_non_user","events":[{"type":"SCREEN_HOLD_COMPLETED"}]}',
                     },
                 ],
                 "response_format": {

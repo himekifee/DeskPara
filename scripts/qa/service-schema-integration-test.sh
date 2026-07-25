@@ -34,7 +34,7 @@ SERVICE_CANONICAL_SCHEMA_DIR='' "${gate}" | grep -Fxq \
 
 cp "${snapshot_dir}/turn-response-v1.schema.json" "${tmp_dir}/bypass/turn-response-v1.schema.json"
 cp "${snapshot_dir}/perception-result-v1.schema.json" "${tmp_dir}/bypass/perception-result-v1.schema.json"
-jq '.properties.reply.maxLength = 79' \
+jq '.properties.reply.type = "integer"' \
   "${canonical_dir}/turn-response-v1.schema.json" >"${canonical_dir}/turn-response-v1.schema.json.tmp"
 mv "${canonical_dir}/turn-response-v1.schema.json.tmp" "${canonical_dir}/turn-response-v1.schema.json"
 

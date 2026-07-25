@@ -59,14 +59,31 @@ class HttpPolicyTest(unittest.TestCase):
 
 
 class SchemaClassificationTest(unittest.TestCase):
+    def test_pass_when_perception_envelope_contains_free_text(self) -> None:
+        # Given
+        envelope = {
+            "choices": [
+                {"message": {"content": "用户完成了动作，画面证据清晰。"}}
+            ]
+        }
+
+        # When
+        classification = classify_json_response(
+            json.dumps(envelope, separators=(",", ":")).encode(),
+            ResultKind.PERCEPTION,
+        )
+
+        # Then
+        self.assertIs(classification, Classification.PASS)
+
     def test_pass_when_turn_envelope_matches_contract(self) -> None:
         # Given
         turn = {
             "reply": "Ready",
             "mood": "neutral",
             "end": False,
-            "drink_name": None,
             "speak": True,
+            "magic_audio": None,
             "next_input": {
                 "mic_seconds": 1,
                 "camera": "off",
@@ -94,8 +111,8 @@ class SchemaClassificationTest(unittest.TestCase):
             "reply": "Ready",
             "mood": "neutral",
             "end": True,
-            "drink_name": "青空風味水",
             "speak": True,
+            "magic_audio": None,
             "next_input": None,
             "extra": True,
         }

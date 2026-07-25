@@ -66,7 +66,7 @@ expect_classification unsupported_video classify_video "$TEMP_DIR/video-wide.mp4
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=size=16x16:rate=25 -t 0.25 -an \
     -c:v libx264 -pix_fmt yuv420p "$TEMP_DIR/video-fast.mp4"
 expect_classification unsupported_video classify_video "$TEMP_DIR/video-fast.mp4" standalone
-ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=size=16x16:rate=24 -t 3.1 -an \
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=size=16x16:rate=24 -t 10.1 -an \
     -c:v libx264 -pix_fmt yuv420p "$TEMP_DIR/video-long.mp4"
 expect_classification unsupported_video classify_video "$TEMP_DIR/video-long.mp4" standalone
 

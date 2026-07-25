@@ -131,7 +131,7 @@ classify_video() {
       .streams[0].height <= 720 and
       ((.streams[0].r_frame_rate | split("/") | (.[0] | tonumber) / (.[1] | tonumber)) <= 24) and
       ((.streams[0].bit_rate // .format.bit_rate | tonumber) <= 2000000) and
-      ((.streams[0].duration // .format.duration | tonumber) <= 3)
+      ((.streams[0].duration // .format.duration | tonumber) <= 10)
     ' <<<"$probe" >/dev/null; then
         printf 'unsupported_video\n'
         return 1

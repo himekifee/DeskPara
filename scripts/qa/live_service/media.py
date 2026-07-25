@@ -199,7 +199,7 @@ def classify_video(path: Path, combined: bool) -> bool:
         and bit_rate is not None
         and int(bit_rate) <= 2_000_000
         and duration is not None
-        and float(duration) <= 3
+        and float(duration) <= 10
     )
 
 

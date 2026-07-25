@@ -15,12 +15,14 @@ readonly PERCEPTION_SCHEMA="$ROOT_DIR/docs/protocols/perception-result-v1.schema
 
 jq -e '
   .type == "object" and .additionalProperties == false and
-  (.required | sort) == (["reply", "mood", "end", "drink_name", "speak", "next_input"] | sort) and
-  (.properties | keys | sort) == (["reply", "mood", "end", "drink_name", "speak", "next_input"] | sort) and
-  .properties.reply.maxLength == 80 and
+  (.required | sort) == (["reply", "mood", "end", "speak", "ear_action", "magic_audio", "next_input"] | sort) and
+  (.properties | keys | sort) == (["reply", "mood", "end", "speak", "ear_action", "magic_audio", "next_input"] | sort) and
+  (.properties.reply | keys) == ["type"] and .properties.reply.type == "string" and
   ."$defs".nextInput.additionalProperties == false and
   (."$defs".nextInput.required | sort) == (["mic_seconds", "camera", "camera_seconds", "prompt"] | sort) and
   ."$defs".nextInput.properties.mic_seconds.maximum == 15 and
+  ."$defs".nextInput.properties.camera_seconds.maximum == 10 and
+  ."$defs".nextInput.properties.prompt.minLength == 1 and
   ."$defs".nextInput.properties.prompt.maxLength == 800
 ' "$TURN_SCHEMA" >/dev/null
 

@@ -12,7 +12,7 @@ The release variant is non-debuggable, unsigned, and filters packaged native lib
 
 `pixel2Api34` and `pixel2Api37` are predeclared managed devices. The `backupPolicyApi34` and `backupPolicyApi37` hooks install the backup-disabled target and the independent `allowBackup=true` control. Until Todo 5 supplies the complete two-cycle harness and its managed image, those hooks report `blocked_external` and cannot be interpreted as PASS.
 
-Production assets, fallback audio, the sherpa model pack, powered legacy ears, and direction hardware use explicit external hooks. Missing trusted inputs report `blocked_external` without blocking the placeholder Android foundation. A present but not-yet-implemented downstream gate reports `blocked_downstream` with a nonzero exit rather than claiming success.
+Production assets, fallback audio, the sherpa model pack, powered legacy ears, and direction hardware use explicit external hooks. Missing trusted inputs report `blocked_external` without blocking the placeholder Android foundation. Role keys come only from the locked, evidence-sealed `role-roots-v1.json`; an artifact cannot introduce trust.
 
 The internal evidence private key is `external-inputs/trust/evidence.key`, mode 0600, and ignored by Git. The matching `external-inputs/trust/evidence.pub` is tracked. Evidence is canonicalized with `io.github.erdtman:java-json-canonicalization:1.1`, signed with Minisign 0.12, and verified against that public key. Task receipts remain under ignored `.omo/evidence/` to avoid a provenance cycle.
 

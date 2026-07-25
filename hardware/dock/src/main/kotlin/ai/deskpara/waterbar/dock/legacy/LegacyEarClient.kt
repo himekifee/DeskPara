@@ -1,13 +1,16 @@
 package ai.deskpara.waterbar.dock.legacy
 
+import ai.deskpara.waterbar.contracts.EarAction
 import ai.deskpara.waterbar.dock.LegacyEarAction
 import ai.deskpara.waterbar.dock.LegacyEarCodec
 import ai.deskpara.waterbar.dock.LegacyEarTransport
+import ai.deskpara.waterbar.dock.LegacyEarWireCommand
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +43,8 @@ enum class LegacyEarFailure {
 sealed interface LegacyEarResult {
     /** The GATT transport accepted a packet. This is never physical completion. */
     data class TransportAccepted(val sentAction: LegacyEarAction, val qualificationFallback: Boolean) : LegacyEarResult
+    data class TimelineAccepted(val action: EarAction, val frameCount: Int) : LegacyEarResult
+    data object Prepared : LegacyEarResult
     data object Queued : LegacyEarResult
     data class Failed(val reason: LegacyEarFailure) : LegacyEarResult
 }
@@ -48,6 +53,8 @@ fun interface LegacyEarAdmission {
     fun allows(action: LegacyEarAction): Boolean
 
     companion object {
+        val ALL = LegacyEarAdmission { true }
+
         val RESET_ONLY = LegacyEarAdmission { action ->
             action == LegacyEarAction.RELAX || action == LegacyEarAction.SLEEPY
         }
@@ -90,6 +97,8 @@ class LegacyEarClient(
     private val scope: CoroutineScope,
     private val platform: LegacyBlePlatform,
     private val admission: LegacyEarAdmission = LegacyEarAdmission.RESET_ONLY,
+    private val elapsedRealtimeMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val wait: suspend (Long) -> Unit = { delay(it) },
 ) : Closeable {
     private val io = Mutex()
     private val pending = AtomicReference<LegacyEarAction?>(null)
@@ -117,6 +126,55 @@ class LegacyEarClient(
                 current = pending.getAndSet(null)
             }
             checkNotNull(firstResult)
+        } finally {
+            io.unlock()
+        }
+    }
+
+    suspend fun prepareForSession(): LegacyEarResult {
+        io.lock()
+        return try {
+            if (closed) return LegacyEarResult.Failed(LegacyEarFailure.CLOSED)
+            if (ensureConnected() == null) failureForState() else LegacyEarResult.Prepared
+        } finally {
+            io.unlock()
+        }
+    }
+
+    suspend fun playAction(action: EarAction): LegacyEarResult {
+        io.lock()
+        return try {
+            if (closed) return LegacyEarResult.Failed(LegacyEarFailure.CLOSED)
+            pending.set(null)
+            val active = ensureConnected() ?: return failureForState()
+            resetBeforeNextAction = false
+            val startedAtMs = elapsedRealtimeMs()
+            var frameCount = 0
+            for (frame in CatEarActionCatalog.timeline(action)) {
+                val elapsedMs = elapsedRealtimeMs() - startedAtMs
+                val waitMs = frame.offsetMs - elapsedMs
+                if (waitMs > 0) wait(waitMs)
+                if (closed) return LegacyEarResult.Failed(LegacyEarFailure.CLOSED)
+
+                val pose = CatEarActionCatalog.absolutePose(frame.deltas)
+                val write = LegacyEarCodec.encodeWire(
+                    LegacyEarWireCommand.SetPose(pose[0], pose[1], pose[2], pose[3]),
+                )
+                mutableState.value = LegacyEarTransportState.WRITING
+                if (!active.write(
+                        LegacyEarTransport.RX_UUID,
+                        write.bytes,
+                        LegacyEarTransport.ANDROID_WRITE_TYPE_DEFAULT,
+                    )
+                ) {
+                    lastFailure = LegacyEarFailure.WRITE_FAILED
+                    clearLink(LegacyEarTransportState.FAILED)
+                    return LegacyEarResult.Failed(LegacyEarFailure.WRITE_FAILED)
+                }
+                frameCount += 1
+            }
+            mutableState.value = LegacyEarTransportState.READY
+            LegacyEarResult.TimelineAccepted(action, frameCount)
         } finally {
             io.unlock()
         }

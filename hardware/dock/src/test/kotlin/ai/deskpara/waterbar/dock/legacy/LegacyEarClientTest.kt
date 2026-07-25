@@ -1,5 +1,6 @@
 package ai.deskpara.waterbar.dock.legacy
 
+import ai.deskpara.waterbar.contracts.EarAction
 import ai.deskpara.waterbar.dock.LegacyEarAction
 import ai.deskpara.waterbar.dock.LegacyEarTransport
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,6 +24,34 @@ import org.junit.jupiter.api.Timeout
 class LegacyEarClientTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val scope = TestScope(dispatcher)
+
+    @Test
+    fun preparedConnectionDoesNotMoveEars() = runBlocking(dispatcher) {
+        val link = FakeLink()
+        val client = LegacyEarClient(scope, FakePlatform(links = ArrayDeque(listOf(link))))
+
+        assertEquals(LegacyEarResult.Prepared, client.prepareForSession())
+        assertTrue(link.writes.isEmpty())
+    }
+
+    @Test
+    fun catalogActionWritesTimedSetPoseFrames() = runBlocking(dispatcher) {
+        val link = FakeLink()
+        var elapsedMs = 0L
+        val client = LegacyEarClient(
+            scope = scope,
+            platform = FakePlatform(links = ArrayDeque(listOf(link))),
+            elapsedRealtimeMs = { elapsedMs },
+            wait = { elapsedMs += it },
+        )
+
+        val result = client.playAction(EarAction.HAPPY)
+
+        assertEquals(LegacyEarResult.TimelineAccepted(EarAction.HAPPY, 16), result)
+        assertEquals("ca1937509265", link.writes.first().packet.toHex())
+        assertEquals("ca195a506f65", link.writes.last().packet.toHex())
+        assertEquals(3_000L, elapsedMs)
+    }
 
     @Test
     fun resetOnlyProductionAdmissionFailsClosedWithoutPhysicalCompletion() = runBlocking(dispatcher) {

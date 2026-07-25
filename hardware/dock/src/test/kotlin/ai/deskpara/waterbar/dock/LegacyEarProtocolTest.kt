@@ -52,7 +52,7 @@ class LegacyEarProtocolTest {
                 LegacyEarCodec.encodeWire(LegacyEarWireCommand.SetAngle(channel, 75))
             }
         }
-        listOf(29, 121).forEach { angle ->
+        listOf(-1, 181).forEach { angle ->
             assertThrows(IllegalArgumentException::class.java) {
                 LegacyEarCodec.encodeWire(LegacyEarWireCommand.SetAngle(1, angle))
             }
@@ -65,7 +65,7 @@ class LegacyEarProtocolTest {
     @Test
     fun `given every valid channel and angle when encoded then firmware range is accepted exactly`() {
         (1..4).forEach { channel ->
-            (30..120).forEach { angle ->
+            (0..180).forEach { angle ->
                 val packet = LegacyEarCodec.encodeWire(LegacyEarWireCommand.SetAngle(channel, angle)).bytes
 
                 assertArrayEquals(

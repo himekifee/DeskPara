@@ -73,8 +73,8 @@ internal sealed interface LegacyEarWireCommand {
 
 object LegacyEarCodec {
     private const val TAG = 0xca
-    private const val MIN_ANGLE = 30
-    private const val MAX_ANGLE = 120
+    private const val MIN_ANGLE = 0
+    private const val MAX_ANGLE = 180
 
     fun encode(action: LegacyEarAction): LegacyEarEncodedWrite = encodeWire(
         when (action) {

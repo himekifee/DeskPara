@@ -4,25 +4,40 @@
   "title": "DeskPara TurnResponse v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["reply", "mood", "end", "drink_name", "speak", "next_input"],
+  "required": ["reply", "mood", "end", "speak", "ear_action", "magic_audio", "next_input"],
   "properties": {
     "reply": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 80,
-      "pattern": "^(?=.*\\S)[^\\r\\n.。！？!?]+[.。！？!?]?$"
+      "type": "string"
     },
     "mood": {
       "enum": ["neutral", "annoyed_cute", "soft", "happy", "quiet", "confused", "supportive"]
     },
     "end": { "type": "boolean" },
-    "drink_name": {
+    "speak": { "type": "boolean" },
+    "ear_action": {
       "anyOf": [
         { "type": "null" },
-        { "$ref": "#/$defs/waterName" }
+        {
+          "enum": [
+            "happy", "excited", "curious", "alert", "listen", "shy",
+            "mood_idle_a", "mood_idle_b", "mood_idle_c",
+            "mood_listen_a", "mood_listen_b", "mood_listen_c",
+            "mood_look_a", "mood_look_b", "mood_look_c",
+            "mood_think_a", "mood_think_b", "mood_think_c",
+            "mood_talk_a", "mood_talk_b", "mood_talk_c",
+            "mood_happy_a", "mood_happy_b", "mood_happy_c",
+            "mood_angry_a", "mood_angry_b", "mood_angry_c",
+            "mood_confuse_a", "mood_confuse_b", "mood_confuse_c"
+          ]
+        }
       ]
     },
-    "speak": { "type": "boolean" },
+    "magic_audio": {
+      "anyOf": [
+        { "type": "null" },
+        { "enum": ["moemoe", "nyanya", "oishikunare", "moemoekyuun"] }
+      ]
+    },
     "next_input": {
       "anyOf": [
         { "type": "null" },
@@ -35,20 +50,41 @@
       "if": { "properties": { "end": { "const": true } }, "required": ["end"] },
       "then": {
         "properties": {
-          "drink_name": { "$ref": "#/$defs/waterName" },
+          "magic_audio": { "type": "null" },
           "next_input": { "type": "null" }
         }
       },
       "else": {
         "properties": { "next_input": { "$ref": "#/$defs/nextInput" } }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "magic_audio": { "enum": ["moemoe", "nyanya", "oishikunare", "moemoekyuun"] }
+        },
+        "required": ["magic_audio"]
+      },
+      "then": {
+        "properties": {
+          "end": { "const": false },
+          "next_input": {
+            "allOf": [
+              { "$ref": "#/$defs/nextInput" },
+              {
+                "properties": {
+                  "mic_seconds": { "minimum": 1 },
+                  "camera": { "const": "video" },
+                  "camera_seconds": { "minimum": 1, "maximum": 10 }
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
-    "waterName": {
-      "type": "string",
-      "pattern": "^[\\u3400-\\u4DBF\\u4E00-\\u9FFF]{3,9}水$"
-    },
     "nextInput": {
       "type": "object",
       "additionalProperties": false,
@@ -56,10 +92,12 @@
       "properties": {
         "mic_seconds": { "type": "integer", "minimum": 0, "maximum": 15 },
         "camera": { "enum": ["off", "image", "video"] },
-        "camera_seconds": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "camera_seconds": { "type": "integer", "minimum": 0, "maximum": 10 },
         "prompt": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 800,
+          "pattern": "\\S",
           "allOf": [
             { "not": { "pattern": "[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\." } },
             { "not": { "pattern": "(?:调用|使用|访问|运行|执行).{0,16}(?:外部工具|工具|网络|文件|命令)" } },
@@ -75,7 +113,7 @@
       "allOf": [
         {
           "if": { "properties": { "camera": { "const": "video" } }, "required": ["camera"] },
-          "then": { "properties": { "camera_seconds": { "minimum": 1, "maximum": 3 } } },
+          "then": { "properties": { "camera_seconds": { "minimum": 1, "maximum": 10 } } },
           "else": { "properties": { "camera_seconds": { "const": 0 } } }
         },
         {

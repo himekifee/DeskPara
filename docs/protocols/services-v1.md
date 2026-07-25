@@ -41,10 +41,12 @@ stream=false
 
 The main model receives only the canonical history string and validated observations. It never receives WAV, JPEG, MP4, base64 media, or data URIs.
 
+`TurnResponse v1` has exactly seven required top-level fields in declaration order: `reply`, `mood`, `end`, `speak`, `ear_action`, `magic_audio`, and `next_input`. `ear_action` is either `null` or one of the 30 curated CatEar catalog IDs; raw poses, angles, PWM values, and arbitrary dock commands remain forbidden. Android resolves the selected ID to a local, interruptible `SetPose` timeline and runs it best-effort without blocking TTS or conversation progress. It has no generated drink-name field: the user chooses a drink before activation, and the first turn asks what they selected without recommending, renaming, or changing it. `magic_audio` is either `null` or one of `moemoe`, `nyanya`, `oishikunare`, and `moemoekyuun`. A non-null cue is nonterminal and must request both microphone input and a 1 to 10 second video. A terminal response requires `magic_audio=null` and `next_input=null`. The schema validates those execution invariants; cue ordering and retry selection remain conversation policy in the fixed Chinese main-model system prompt. Both the main-model and perception system prompts embed their expected JSON schema directly.
+
 Perception has the same top-level and structured-output order with `name="perception_result"`. Its user `content` array is ordered: `{type:"text",text:validatedPrompt}` first, followed by requested media in capture order. Exact parts are:
 
 ```json
-{"type":"input_audio","input_audio":{"data":"<base64>","format":"wav"}}
+{"type":"input_audio","input_audio":{"data":"data:audio/wav;base64,<base64>","format":"wav"}}
 {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,<base64>","detail":"low"}}
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,<base64>"}}
 ```
@@ -54,6 +56,8 @@ The fixed perception system instruction remains outside the untrusted task promp
 ## TTS POST
 
 TTS headers are `Content-Type: application/json`, `Accept: audio/wav`, and `X-Request-ID: <effectId>`. `Authorization: Bearer <runtime TTS credential>` is added only when a separate TTS credential is configured. The model credential is never reused implicitly. The body has declaration order `input` and is exactly compact `{input:validatedReply}`. TTS never retries.
+
+`magic_audio` never creates a TTS request. The Android client maps its canonical ID to one of four packaged WAV assets, plays it through the same single-owner audio path after character reply playback, and starts the response's admitted microphone/video capture only after that prerecorded cue completes.
 
 ## Input admission
 
@@ -66,7 +70,7 @@ All limits are checked before enqueue and again against the serialized request:
 | Standalone video | silent MP4 with AVC/H.264 video | at most 4 MiB |
 | Combined audio and video | same formats | video at most 3.5 MiB; all decoded media at most 4 MiB |
 | Every JSON request | serialized UTF-8 bytes | at most 6 MiB |
-| Video stream | AVC/H.264, at most 1280x720, 24 fps, 2,000,000 bit/s, 3 seconds, no audio stream | all conditions required |
+| Video stream | AVC/H.264, at most 1280x720, 24 fps, 2,000,000 bit/s, 10 seconds, no audio stream | all conditions required |
 
 Base64 and data-URI overhead count only toward the 6 MiB serialized-body limit. Any invalid or unsupported media is rejected before networking as `unsupported_audio`, `unsupported_image`, `unsupported_video`, or `body_too_large`.
 
@@ -116,4 +120,4 @@ Output and evidence may contain classifications, elapsed milliseconds, fixed vec
 
 ## Parallel-schema integration assertion
 
-This task owns the provisional snapshot under `docs/protocols/service-v1/provisional-schema-snapshot/` because Task 2 executes concurrently. It does not create or modify Task-2 canonical schema paths. Both snapshots are byte-identical to the confirmed schemas from Task-2 commit `dd4077b43b46f193c366850c244466458d87b210`: TurnResponse SHA-256 `8201d7b03de3d252bd9e74b6c25bb9c94d689e1817a7f7059b99c5034186291d` and PerceptionResult SHA-256 `2d86d38664e5c516b0a9af88862525fd8da979cc76768c6a3f745cf97774754d`. `scripts/qa/check-service-schema-integration.sh` unconditionally resolves merged canonical `docs/protocols/turn-response-v1.schema.json` and `docs/protocols/perception-result-v1.schema.json` from its repository root; environment variables and command options cannot replace those paths. The gate verifies each snapshot's raw SHA-256 against the vector manifest, then compares an annotation-normalized semantic SHA-256. A mismatch or partial canonical set always blocks preflight. Only absence of both fixed canonical files records a deferral. Reconciliation requires updating the snapshots, running `scripts/qa/generate-service-vectors.sh`, rerunning all Task-3 QA, and resealing evidence before integration. Task 24 owns later deployment-driven revision.
+The provisional snapshots under `docs/protocols/service-v1/provisional-schema-snapshot/` are reconciled byte-for-byte with the canonical schemas. The current TurnResponse SHA-256 is `9a5f5016ae470d9d8def4cc75248affe6af324ffab11a1816076409f60f95c1d`; PerceptionResult remains `2d86d38664e5c516b0a9af88862525fd8da979cc76768c6a3f745cf97774754d`. `scripts/qa/check-service-schema-integration.sh` unconditionally resolves the canonical schemas from the repository root; environment variables and command options cannot replace those paths. The gate verifies each snapshot's raw SHA-256 against the vector manifest, then compares an annotation-normalized semantic SHA-256. A mismatch or partial canonical set blocks preflight. Reconciliation requires updating both snapshots, running `scripts/qa/generate-service-vectors.sh`, rerunning service/schema QA, and resealing qualification evidence.

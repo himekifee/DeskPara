@@ -6,7 +6,7 @@
   "serialization": "UTF-8 compact JSON with declaration order; no BOM or trailing newline",
   "provisionalSchemaSnapshot": {
     "turnResponsePath": "provisional-schema-snapshot/turn-response-v1.schema.json",
-    "turnResponseSha256": "8201d7b03de3d252bd9e74b6c25bb9c94d689e1817a7f7059b99c5034186291d",
+    "turnResponseSha256": "739581c533393cbfb71dab9770281fb84875926f335a8f2f6e40496de69d3622",
     "perceptionResultPath": "provisional-schema-snapshot/perception-result-v1.schema.json",
     "perceptionResultSha256": "2d86d38664e5c516b0a9af88862525fd8da979cc76768c6a3f745cf97774754d",
     "turnResponseCanonicalPath": "turn-response-v1.schema.json",
@@ -18,14 +18,14 @@
     {
       "kind": "main",
       "path": "fixtures/requests/main-request.json",
-      "sha256": "62fd552fe8495bbed82e0a21e6d967c7d21e4704be406ce9553caf44d83d2e12",
-      "bytes": 3113
+      "sha256": "a2887efddfc2fa82bb8e45a7301fb20fa495745c4fe266b437e7868bd2a0df81",
+      "bytes": 3807
     },
     {
       "kind": "perception_audio",
       "path": "fixtures/requests/perception-audio-request.json",
-      "sha256": "f0b9af5bc76dce98366e8fea9b33a417b4bc95bc5a2403c6267da54d3c7c7cdb",
-      "bytes": 6265
+      "sha256": "5e8100514383659518e6393b4f31f0aaed80ebc97f5481d899f273333edbe7a8",
+      "bytes": 6287
     },
     {
       "kind": "perception_image",
@@ -42,8 +42,8 @@
     {
       "kind": "perception_audio_video",
       "path": "fixtures/requests/perception-audio-video-request.json",
-      "sha256": "f1e24d4e0ad020dda9cefb092fff8c52e86cbeb581001ed63ef0e8137abbf395",
-      "bytes": 8503
+      "sha256": "b5403642aefb1df753a6b86b59734485e212def8b52ae05df2ab6ef328f95da8",
+      "bytes": 8525
     },
     {
       "kind": "tts",

@@ -42,18 +42,20 @@ data class ModelGatewayConfig private constructor(
             modelId: String = DEFAULT_MODEL_ID,
             credential: String,
             allowLoopbackForTests: Boolean = false,
-            operationTimeoutMs: Long = 8_000,
-            validationTimeoutMs: Long = 10_000,
+            operationTimeoutMs: Long = 60_000,
+            validationTimeoutMs: Long = 65_000,
             idempotencyVerified: Boolean = false,
         ): ModelGatewayConfig {
             val parsed = baseUrl.toHttpUrlOrNull() ?: throw GatewayConfigurationException()
             val loopback = parsed.host == "localhost" || parsed.host == "127.0.0.1"
+            val canonical = parsed.toString().let { if (parsed.encodedPath == "/") it.removeSuffix("/") else it }
             require((parsed.isHttps || allowLoopbackForTests && loopback && parsed.scheme == "http") &&
                 parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.query == null &&
-                parsed.fragment == null && !baseUrl.endsWith('/') && parsed.encodedPathSegments.none { it == "." || it == ".." })
+                parsed.fragment == null && baseUrl == canonical && '%' !in baseUrl && !baseUrl.endsWith('/') &&
+                parsed.encodedPathSegments.none { it == "." || it == ".." })
             require(modelId.isNotBlank() && modelId.length <= 200 && modelId.none(Char::isWhitespace))
-            require(CREDENTIAL.matches(credential))
-            require(operationTimeoutMs in 1..8_000 && validationTimeoutMs in operationTimeoutMs..10_000)
+            require(credential.isNotBlank() && credential.length <= 2_048 && credential.none { it.isISOControl() })
+            require(operationTimeoutMs in 1..60_000 && validationTimeoutMs in operationTimeoutMs..65_000)
             val modelUrl = parsed.newBuilder().addPathSegment("chat").addPathSegment("completions").build()
             return ModelGatewayConfig(
                 modelUrl,
@@ -65,7 +67,6 @@ data class ModelGatewayConfig private constructor(
             )
         }
 
-        private val CREDENTIAL = Regex("^[A-Za-z0-9._~+/-]+=*$")
     }
 }
 
@@ -107,7 +108,7 @@ data class TurnGatewayRequest(
 class CanonicalTurnHistory private constructor(internal val json: String) {
     companion object {
         fun from(history: List<HistoryEntry>, closingRequest: Boolean): CanonicalTurnHistory {
-            require(history.size <= 10)
+            require(history.size <= 24)
             val root = buildJsonObject {
                 put("classification", "runtime_session")
                 put("closing_request", closingRequest)
@@ -119,7 +120,8 @@ class CanonicalTurnHistory private constructor(internal val json: String) {
                                 put("reply", entry.reply)
                                 put("mood", entry.mood.name.lowercase())
                                 put("ended", entry.ended)
-                                put("drink_name", entry.drinkName)
+                                put("ear_action", entry.earAction?.name?.lowercase())
+                                put("magic_audio", entry.magicAudio?.name?.lowercase())
                             }
                             is HistoryEntry.Observation -> buildJsonObject {
                                 put("type", "observation")
@@ -132,7 +134,7 @@ class CanonicalTurnHistory private constructor(internal val json: String) {
                 })
             }
             return CanonicalTurnHistory(Json.encodeToString(JsonObject.serializer(), root).also {
-                require(it.length <= 16_000)
+                require(it.length <= 32_000)
             })
         }
 

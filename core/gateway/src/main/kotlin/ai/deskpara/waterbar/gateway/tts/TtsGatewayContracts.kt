@@ -17,22 +17,22 @@ data class TtsGatewayConfig private constructor(
             url: String = DEFAULT_TTS_URL,
             credential: String? = null,
             allowLoopbackForTests: Boolean = false,
-            timeoutMs: Long = 5_000,
+            timeoutMs: Long = 15_000,
         ): TtsGatewayConfig {
             val parsed = url.toHttpUrlOrNull() ?: throw TtsConfigurationException()
             val loopback = parsed.host == "localhost" || parsed.host == "127.0.0.1"
+            val canonical = parsed.toString().let { if (parsed.encodedPath == "/") it.removeSuffix("/") else it }
             require(
                 (parsed.isHttps || allowLoopbackForTests && loopback && parsed.scheme == "http") &&
                     parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.query == null &&
-                    parsed.fragment == null && !url.endsWith('/') &&
+                    parsed.fragment == null && url == canonical && '%' !in url && !url.endsWith('/') &&
                     parsed.encodedPathSegments.none { it == "." || it == ".." },
             )
-            credential?.let { require(CREDENTIAL.matches(it)) }
-            require(timeoutMs in 1..5_000)
+            credential?.let { require(it.isNotBlank() && it.length <= 2_048 && it.none(Char::isISOControl)) }
+            require(timeoutMs in 1..15_000)
             return TtsGatewayConfig(parsed, credential, timeoutMs)
         }
 
-        private val CREDENTIAL = Regex("^[A-Za-z0-9._~+/-]+=*$")
     }
 }
 

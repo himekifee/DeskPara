@@ -77,7 +77,7 @@ class OpenAiCompatibleModelGatewayTest {
             ),
         )
         cases.forEachIndexed { index, (fixture, media) ->
-            server.enqueue(jsonResponse(perceptionJson()))
+            server.enqueue(jsonResponse(perceptionText()))
             val result = gateway().perceive(
                 PerceptionGatewayRequest(
                     "SYNTHETIC_PERCEPTION_SYSTEM_INSTRUCTION_NON_USER_V1",
@@ -88,21 +88,51 @@ class OpenAiCompatibleModelGatewayTest {
             )
             assertTrue(result is GatewayResult.Success, result.toString())
             assertEquals(PerceptionStatus.OK, (result as GatewayResult.Success).value.status)
+            assertEquals(perceptionText(), result.value.observation)
             assertArrayEquals(this@OpenAiCompatibleModelGatewayTest.fixture("requests/$fixture").readBytes(), server.takeRequest().body.readByteArray())
         }
     }
 
     @Test
-    fun mapsHttpMimeEnvelopeAndSchemaFailuresWithoutRetry() = runBlocking {
+    fun acceptsFreeFormPerceptionTextWithoutJsonParsing() = runBlocking {
+        val image = protocolRoot.resolve("fixtures/media/synthetic-image.jpg")
+        val content = "用户没有完成动作。\n画面证据不足，请主模型自行判断。"
+        server.enqueue(jsonResponse(content))
+
+        val result = gateway().perceive(
+            PerceptionGatewayRequest("system", "bounded prompt", listOf(GatewayMedia(MediaKind.IMAGE, image)), "free-text"),
+        )
+
+        assertTrue(result is GatewayResult.Success, result.toString())
+        assertEquals(content, (result as GatewayResult.Success).value.observation)
+        assertEquals(PerceptionStatus.OK, result.value.status)
+        assertEquals(1.0, result.value.confidence)
+    }
+
+    @Test
+    fun normalizesProviderSpeakTextOnlyWhenItExactlyDuplicatesReply() = runBlocking {
+        val duplicatedReply = turnJson().replace("\"speak\":true", "\"speak\":\"我听见了。\"")
+        server.enqueue(jsonResponse(duplicatedReply))
+        assertTrue(
+            gateway().turn(TurnGatewayRequest("system", emptyHistory(), "compat-speak")) is GatewayResult.Success,
+        )
+
+        server.enqueue(jsonResponse(duplicatedReply.replace("\"speak\":\"我听见了。\"", "\"speak\":\"别的文本\"")))
+        assertEquals(
+            GatewayResult.Failure(GatewayFailure.SCHEMA_INVALID),
+            gateway().turn(TurnGatewayRequest("system", emptyHistory(), "invalid-speak")),
+        )
+    }
+
+    @Test
+    fun mapsHttpMimeAndSchemaFailuresWithoutRetry() = runBlocking {
         val cases = listOf(
             MockResponse().setResponseCode(401) to GatewayFailure.UNAUTHORIZED,
             MockResponse().setResponseCode(429) to GatewayFailure.RATE_LIMITED,
             MockResponse().setResponseCode(503) to GatewayFailure.SERVER_ERROR,
             MockResponse().setResponseCode(418) to GatewayFailure.HTTP_STATUS,
             MockResponse().setBody(providerEnvelope(turnJson())).setHeader("Content-Type", "text/plain") to GatewayFailure.WRONG_MIME,
-            MockResponse().setBody("{").setHeader("Content-Type", "application/json") to GatewayFailure.MALFORMED_JSON,
-            jsonResponse("[]") to GatewayFailure.MALFORMED_JSON,
-            jsonResponse("""{"reply":"nope","mood":"illegal","end":true,"drink_name":"安静温柔水","speak":true,"next_input":null}""") to GatewayFailure.SCHEMA_INVALID,
+            jsonResponse("""{"reply":"nope","mood":"illegal","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}""") to GatewayFailure.SCHEMA_INVALID,
         )
         cases.forEachIndexed { index, (response, expected) ->
             server.enqueue(response)
@@ -110,6 +140,60 @@ class OpenAiCompatibleModelGatewayTest {
             assertEquals(GatewayResult.Failure(expected), result)
         }
         assertEquals(cases.size, server.requestCount)
+    }
+
+    @Test
+    fun debugLoggerReceivesFullProviderResponseNormalizedContentAndFailureReason() = runBlocking {
+        val logs = mutableListOf<String>()
+        val validEnvelope = providerEnvelope(turnJson())
+        server.enqueue(
+            MockResponse().setBody(validEnvelope).setHeader("Content-Type", "application/json"),
+        )
+
+        val valid = gateway(debugLog = logs::add)
+            .turn(TurnGatewayRequest("system", emptyHistory(), "debug-valid"))
+
+        assertTrue(valid is GatewayResult.Success, valid.toString())
+        assertTrue(logs.any { it.contains("model_http operation=turn effect_id=debug-valid status=200") })
+        assertTrue(logs.any { it.contains("model_response_body operation=turn effect_id=debug-valid body=$validEnvelope") })
+        assertTrue(logs.any { it.contains("model_content operation=turn effect_id=debug-valid json=${turnJson()}") })
+        assertTrue(logs.any { it.contains("model_result operation=turn effect_id=debug-valid success=true") })
+
+        logs.clear()
+        val invalid = """{"reply":"nope","mood":"illegal","end":true,"speak":true,"ear_action":null,"magic_audio":null,"next_input":null}"""
+        server.enqueue(jsonResponse(invalid))
+
+        assertEquals(
+            GatewayResult.Failure(GatewayFailure.SCHEMA_INVALID),
+            gateway(debugLog = logs::add).turn(TurnGatewayRequest("system", emptyHistory(), "debug-invalid")),
+        )
+        assertTrue(logs.any { it.contains("model_content operation=turn effect_id=debug-invalid json=$invalid") })
+        assertTrue(logs.any { it.contains("model_result operation=turn effect_id=debug-invalid failure=SCHEMA_INVALID") })
+    }
+
+    @Test
+    fun retriesMalformedTurnResponsesUntilJsonIsParseable() = runBlocking {
+        server.enqueue(MockResponse().setBody("{").setHeader("Content-Type", "application/json"))
+        server.enqueue(jsonResponse("[]"))
+        server.enqueue(jsonResponse(turnJson()))
+
+        val result = gateway().turn(TurnGatewayRequest("system", emptyHistory(), "malformed-retry"))
+
+        assertTrue(result is GatewayResult.Success, result.toString())
+        val requests = List(3) { server.takeRequest() }
+        assertTrue(requests.all { it.headers["X-Request-ID"] == "malformed-retry" })
+        assertTrue(requests.map { it.body.readByteArray().contentHashCode() }.distinct().size == 1)
+    }
+
+    @Test
+    fun malformedResponseRetriesStopAtOriginalOperationDeadline() = runBlocking {
+        server.enqueue(MockResponse().setBody("{").setHeader("Content-Type", "application/json"))
+
+        val result = gateway(operationTimeoutMs = 250, validationTimeoutMs = 500)
+            .turn(TurnGatewayRequest("system", emptyHistory(), "malformed-timeout"))
+
+        assertEquals(GatewayResult.Failure(GatewayFailure.TIMEOUT), result)
+        assertTrue(server.requestCount >= 2)
     }
 
     @Test
@@ -181,6 +265,20 @@ class OpenAiCompatibleModelGatewayTest {
     }
 
     @Test
+    fun configuredOperationBudgetOverridesShorterBaseSocketTimeout() = runBlocking {
+        server.enqueue(jsonResponse(turnJson()).setBodyDelay(150, TimeUnit.MILLISECONDS))
+        val shortSocketClient = OkHttpClient.Builder().readTimeout(50, TimeUnit.MILLISECONDS).build()
+
+        val result = gateway(
+            operationTimeoutMs = 500,
+            validationTimeoutMs = 600,
+            baseClient = shortSocketClient,
+        ).turn(TurnGatewayRequest("system", emptyHistory(), "socket-budget"))
+
+        assertTrue(result is GatewayResult.Success, result.toString())
+    }
+
+    @Test
     fun retrySharesTheOriginalOperationDeadline() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
         server.enqueue(
@@ -224,13 +322,13 @@ class OpenAiCompatibleModelGatewayTest {
     fun canonicalHistoryOwnsRuntimeShapeAndPromptPolicyBlocksBeforeNetwork() = runBlocking {
         val history = CanonicalTurnHistory.from(
             listOf(
-                HistoryEntry.AssistantTurn("慢慢说。", Mood.SOFT, false, null),
+                HistoryEntry.AssistantTurn("慢慢说。", Mood.SOFT, false, null, null),
                 HistoryEntry.Observation("ok", "用户说今天压力很大。", 0.8),
             ),
             closingRequest = true,
         )
         assertEquals(
-            """{"classification":"runtime_session","closing_request":true,"events":[{"type":"assistant_turn","reply":"慢慢说。","mood":"soft","ended":false,"drink_name":null},{"type":"observation","status":"ok","observation":"用户说今天压力很大。","confidence":0.8}]}""",
+            """{"classification":"runtime_session","closing_request":true,"events":[{"type":"assistant_turn","reply":"慢慢说。","mood":"soft","ended":false,"ear_action":null,"magic_audio":null},{"type":"observation","status":"ok","observation":"用户说今天压力很大。","confidence":0.8}]}""",
             history.json,
         )
 
@@ -256,16 +354,20 @@ class OpenAiCompatibleModelGatewayTest {
             "https://example.com/v1/",
             "https://example.com/v1?key=secret",
             "https://example.com/v1#fragment",
+            "https://EXAMPLE.com/v1",
+            "https://example.com:443/v1",
+            "https://example.com/v1/%2e%2e/secret",
         ).forEach { url ->
             assertThrows(IllegalArgumentException::class.java) {
                 ModelGatewayConfig.create(baseUrl = url, credential = "valid-token")
             }
         }
-        listOf("", "has space", "line\nbreak", "quoted\"").forEach { credential ->
+        listOf("", "line\nbreak", "tab\tbreak").forEach { credential ->
             assertThrows(IllegalArgumentException::class.java) {
                 ModelGatewayConfig.create(credential = credential)
             }
         }
+        ModelGatewayConfig.create(credential = "provider token:quoted\"")
         val config = ModelGatewayConfig.create(credential = "abc/DEF+12==")
         assertEquals("https://llm.whitemirrors.ai/v1/chat/completions", config.modelUrl.toString())
         assertFalse(config.idempotencyVerified)
@@ -275,8 +377,10 @@ class OpenAiCompatibleModelGatewayTest {
         operationTimeoutMs: Long = 8_000,
         validationTimeoutMs: Long = 10_000,
         idempotency: Boolean = false,
+        baseClient: OkHttpClient = OkHttpClient(),
+        debugLog: (String) -> Unit = {},
     ) = OpenAiCompatibleModelGateway(
-        OkHttpClient(),
+        baseClient,
         ModelGatewayConfig.create(
             baseUrl = server.url("/v1").toString().removeSuffix("/"),
             credential = "synthetic-token",
@@ -286,12 +390,13 @@ class OpenAiCompatibleModelGatewayTest {
             idempotencyVerified = idempotency,
         ),
         schemas,
+        debugLog = debugLog,
     )
 
     private fun fixture(relative: String): File = protocolRoot.resolve("fixtures/$relative")
 
     private fun fixtureHistory(): CanonicalTurnHistory = CanonicalTurnHistory.contractFixture(
-        """{"classification":"synthetic_non_user","events":[{"type":"HOTWORD_DETECTED"}]}""",
+        """{"classification":"synthetic_non_user","events":[{"type":"SCREEN_HOLD_COMPLETED"}]}""",
     )
 
     private fun emptyHistory(): CanonicalTurnHistory = CanonicalTurnHistory.from(emptyList(), false)
@@ -301,13 +406,12 @@ class OpenAiCompatibleModelGatewayTest {
         .setHeader("Content-Type", "application/json")
 
     private fun providerEnvelope(inner: String): String =
-        """{"choices":[{"message":{"content":${kotlinx.serialization.json.Json.encodeToString(inner)}}}]}"""
+        """{"id":"provider-request-id","object":"chat.completion","created":123,"model":"provider-model","choices":[{"index":0,"message":{"role":"assistant","content":${kotlinx.serialization.json.Json.encodeToString(inner)},"reasoning_content":"internal"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30}}"""
 
     private fun turnJson(): String =
-        """{"reply":"我听见了。","mood":"neutral","end":false,"drink_name":null,"speak":true,"next_input":{"mic_seconds":2,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}"""
+        """{"reply":"我听见了。","mood":"neutral","end":false,"speak":true,"ear_action":null,"magic_audio":null,"next_input":{"mic_seconds":2,"camera":"off","camera_seconds":0,"prompt":"转写用户原话。"}}"""
 
-    private fun perceptionJson(): String =
-        """{"status":"ok","observation":"用户完成了动作。","confidence":0.9}"""
+    private fun perceptionText(): String = "用户完成了动作。"
 
     private fun repoRoot(): File = generateSequence(File(checkNotNull(System.getProperty("user.dir")))) { it.parentFile }
         .first { it.resolve("docs/protocols/services-v1.md").isFile }

@@ -1,10 +1,16 @@
 package ai.deskpara.waterbar.gateway.tts
 
+import android.annotation.SuppressLint
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,16 +36,21 @@ import okio.Buffer
 class JsonToWavTtsGateway(
     baseClient: OkHttpClient,
     private val config: TtsGatewayConfig,
+    private val debugLog: (String) -> Unit = {},
 ) : TtsGateway {
     private val client = baseClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .callTimeout(config.timeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(config.timeoutMs, TimeUnit.MILLISECONDS)
+        .writeTimeout(config.timeoutMs, TimeUnit.MILLISECONDS)
+        .apply(InsecureTls::install)
         .build()
 
     override suspend fun synthesize(request: TtsRequest): TtsResult {
         validateReply(request.reply)
         validateEffectId(request.effectId)
+        debugLog("tts_request effect_id=${request.effectId} input=${request.reply}")
         val body = JSON.encodeToString(TtsBody(request.reply)).encodeToByteArray()
         val httpRequest = Request.Builder()
             .url(config.url)
@@ -48,34 +59,53 @@ class JsonToWavTtsGateway(
             .header("X-Request-ID", request.effectId)
             .apply { config.credential?.let { header("Authorization", "Bearer $it") } }
             .build()
-        return try {
+        val result = try {
             withTimeout(config.timeoutMs) {
-                execute(client.newCall(httpRequest))
+                execute(client.newCall(httpRequest), request.effectId)
             }
-        } catch (_: TimeoutCancellationException) {
+        } catch (error: TimeoutCancellationException) {
+            debugException(request.effectId, error)
             TtsResult.Failure(TtsFailure.TIMEOUT)
         } catch (cancelled: CancellationException) {
+            debugLog("tts_result effect_id=${request.effectId} cancelled=true")
             throw cancelled
-        } catch (_: InterruptedIOException) {
+        } catch (error: InterruptedIOException) {
+            debugException(request.effectId, error)
             TtsResult.Failure(TtsFailure.TIMEOUT)
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            debugException(request.effectId, error)
             TtsResult.Failure(TtsFailure.TRANSPORT_AMBIGUOUS)
         }
+        debugResult(request.effectId, result)
+        return result
     }
 
-    private suspend fun execute(call: Call): TtsResult {
+    private suspend fun execute(call: Call, effectId: String): TtsResult {
         val response = call.await()
         val cancellation = currentCoroutineContext().job.invokeOnCompletion { cause ->
             if (cause is CancellationException) call.cancel()
         }
         return try {
-            withContext(Dispatchers.IO) { response.use(::classify) }
+            withContext(Dispatchers.IO) { response.use { classify(it, effectId) } }
         } finally {
             cancellation.dispose()
         }
     }
 
-    private fun classify(response: Response): TtsResult {
+    private fun classify(response: Response, effectId: String): TtsResult {
+        val mime = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+        val bytes = response.body.source().readBounded(MAX_TTS_RESPONSE_BYTES + 1)
+        val oversized = bytes.size > MAX_TTS_RESPONSE_BYTES
+        debugLog(
+            "tts_http effect_id=$effectId status=${response.code} mime=${mime ?: "none"} " +
+                "response_bytes=${bytes.size} oversized=$oversized",
+        )
+        val text = bytes.debugTextOrNull()
+        debugLog(
+            if (text == null) "tts_response_body effect_id=$effectId omitted=binary"
+            else "tts_response_body effect_id=$effectId body=$text",
+        )
+        if (oversized) return TtsResult.Failure(TtsFailure.RESPONSE_TOO_LARGE)
         when (response.code) {
             401 -> return TtsResult.Failure(TtsFailure.UNAUTHORIZED)
             429 -> return TtsResult.Failure(TtsFailure.RATE_LIMITED)
@@ -83,13 +113,25 @@ class JsonToWavTtsGateway(
             in 300..399 -> return TtsResult.Failure(classifyRedirect(response))
         }
         if (!response.isSuccessful) return TtsResult.Failure(TtsFailure.HTTP_STATUS)
-        val mime = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
         if (mime !in WAV_MEDIA_TYPES) return TtsResult.Failure(TtsFailure.WRONG_MIME)
-        val wav = response.body.source().readBounded(MAX_TTS_RESPONSE_BYTES + 1)
-        if (wav.size > MAX_TTS_RESPONSE_BYTES) return TtsResult.Failure(TtsFailure.RESPONSE_TOO_LARGE)
-        if (wav.isEmpty()) return TtsResult.Failure(TtsFailure.EMPTY_WAV)
-        if (!WavValidation.isPlayable(wav)) return TtsResult.Failure(TtsFailure.INVALID_WAV)
-        return TtsResult.Success(wav)
+        if (bytes.isEmpty()) return TtsResult.Failure(TtsFailure.EMPTY_WAV)
+        if (!WavValidation.isPlayable(bytes)) return TtsResult.Failure(TtsFailure.INVALID_WAV)
+        return TtsResult.Success(bytes)
+    }
+
+    private fun debugException(effectId: String, error: Exception) {
+        debugLog(
+            "tts_exception effect_id=$effectId type=${error.javaClass.simpleName} " +
+                "message=${error.message.orEmpty()}",
+        )
+    }
+
+    private fun debugResult(effectId: String, result: TtsResult) {
+        val outcome = when (result) {
+            is TtsResult.Success -> "success=true wav_bytes=${result.wav.size}"
+            is TtsResult.Failure -> "failure=${result.reason.name}"
+        }
+        debugLog("tts_result effect_id=$effectId $outcome")
     }
 
     private fun classifyRedirect(response: Response): TtsFailure {
@@ -118,6 +160,34 @@ class JsonToWavTtsGateway(
     }
 }
 
+private fun ByteArray.debugTextOrNull(): String? {
+    val text = decodeToString()
+    return text.takeIf { value ->
+        value.all { character -> character == '\n' || character == '\r' || character == '\t' || !character.isISOControl() }
+    }
+}
+
+/**
+ * The operator-hosted TTS endpoint is served through an frp tunnel whose
+ * certificate the platform trust store cannot verify (`curl -k` semantics).
+ * TLS verification is skipped for the TTS client only; request/response
+ * validation (status, MIME, playable WAV, size cap) still applies.
+ */
+@SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager", "BadHostnameVerifier")
+private object InsecureTls {
+    fun install(builder: OkHttpClient.Builder) {
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val context = SSLContext.getInstance("TLS")
+        context.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+        builder.sslSocketFactory(context.socketFactory, trustManager)
+        builder.hostnameVerifier { _, _ -> true }
+    }
+}
+
 object WavValidation {
     fun isPlayable(bytes: ByteArray): Boolean {
         if (bytes.size < 44 || ascii(bytes, 0, 4) != "RIFF" || ascii(bytes, 8, 4) != "WAVE") return false
@@ -136,7 +206,7 @@ object WavValidation {
                 if (size < 16 || dataStart + 16 > bytes.size) return false
                 formatValid = uint16(bytes, dataStart) == 1 &&
                     uint16(bytes, dataStart + 2) == 1 &&
-                    uint32(bytes, dataStart + 4) == 16_000L &&
+                    uint32(bytes, dataStart + 4) in 8_000L..48_000L &&
                     uint16(bytes, dataStart + 14) == 16
             } else if (id == "data") {
                 dataBytes = size

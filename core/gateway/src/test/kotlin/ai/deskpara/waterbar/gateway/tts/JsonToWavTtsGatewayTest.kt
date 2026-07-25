@@ -88,6 +88,31 @@ class JsonToWavTtsGatewayTest {
     }
 
     @Test
+    fun debugLoggerReceivesTextErrorBodyAndTypedFailureWithoutBinaryWav() = runBlocking {
+        val logs = mutableListOf<String>()
+        val errorBody = """{"error":"voice unavailable"}"""
+        server.enqueue(
+            MockResponse().setResponseCode(503)
+                .setHeader("Content-Type", "application/json")
+                .setBody(errorBody),
+        )
+
+        val result = gateway(debugLog = logs::add).synthesize(TtsRequest("测试。", "tts-debug"))
+
+        assertEquals(TtsResult.Failure(TtsFailure.SERVER_ERROR), result)
+        assertTrue(logs.any { it.contains("tts_request effect_id=tts-debug input=测试。") })
+        assertTrue(logs.any { it.contains("tts_http effect_id=tts-debug status=503") })
+        assertTrue(logs.any { it.contains("tts_response_body effect_id=tts-debug body=$errorBody") })
+        assertTrue(logs.any { it.contains("tts_result effect_id=tts-debug failure=SERVER_ERROR") })
+
+        logs.clear()
+        server.enqueue(wavResponse(playableWav()))
+        assertTrue(gateway(debugLog = logs::add).synthesize(TtsRequest("测试。", "tts-binary")) is TtsResult.Success)
+        assertTrue(logs.any { it.contains("tts_response_body effect_id=tts-binary omitted=binary") })
+        assertTrue(logs.none { it.contains("RIFF") })
+    }
+
+    @Test
     fun timeoutCancellationAndResponseLimitAreBounded() = runBlocking {
         server.enqueue(wavResponse(playableWav()).setBodyDelay(2, TimeUnit.SECONDS))
         assertEquals(
@@ -113,27 +138,52 @@ class JsonToWavTtsGatewayTest {
     }
 
     @Test
+    fun configuredOperationBudgetOverridesShorterBaseSocketTimeout() = runBlocking {
+        server.enqueue(wavResponse(playableWav()).setBodyDelay(150, TimeUnit.MILLISECONDS))
+        val shortSocketClient = OkHttpClient.Builder().readTimeout(50, TimeUnit.MILLISECONDS).build()
+
+        val result = gateway(timeoutMs = 500, baseClient = shortSocketClient)
+            .synthesize(TtsRequest("测试。", "socket-budget"))
+
+        assertTrue(result is TtsResult.Success, result.toString())
+    }
+
+    @Test
     fun configurationAndInputRejectAmbiguousValuesBeforeNetwork() = runBlocking {
         listOf(
             "http://deskpara.invalid/tts",
             "https://user@deskpara.invalid/tts",
             "https://deskpara.invalid/tts?key=value",
             "https://deskpara.invalid/tts/",
+            "https://DESKPARA.invalid/tts",
+            "https://deskpara.invalid:443/tts",
+            "https://deskpara.invalid/tts/%2e%2e/secret",
         ).forEach { value -> assertThrows(IllegalArgumentException::class.java) { TtsGatewayConfig.create(value) } }
-        assertThrows(IllegalArgumentException::class.java) { TtsGatewayConfig.create(credential = "bad token") }
+        TtsGatewayConfig.create(credential = "provider token:quoted\"")
         assertIllegalArgument { gateway().synthesize(TtsRequest("\n", "invalid")) }
         assertIllegalArgument { gateway().synthesize(TtsRequest("测试。", "bad id")) }
         assertEquals(0, server.requestCount)
     }
 
-    private fun gateway(credential: String? = null, timeoutMs: Long = 5_000): TtsGateway = JsonToWavTtsGateway(
-        OkHttpClient(),
+    @Test
+    fun serviceTwentyFourKilohertzMonoPcmIsPlayable() {
+        assertTrue(WavValidation.isPlayable(playableWav(sampleRate = 24_000)))
+    }
+
+    private fun gateway(
+        credential: String? = null,
+        timeoutMs: Long = 5_000,
+        baseClient: OkHttpClient = OkHttpClient(),
+        debugLog: (String) -> Unit = {},
+    ): TtsGateway = JsonToWavTtsGateway(
+        baseClient,
         TtsGatewayConfig.create(
             url = server.url("/api/v1/tts").toString(),
             credential = credential,
             allowLoopbackForTests = true,
             timeoutMs = timeoutMs,
         ),
+        debugLog,
     )
 
     private fun wavResponse(bytes: ByteArray, mime: String = "audio/wav"): MockResponse =
@@ -144,7 +194,7 @@ class JsonToWavTtsGatewayTest {
         .resolve("docs/protocols/service-v1/fixtures/requests/tts-request.json")
 }
 
-internal fun playableWav(sampleCount: Int = 16): ByteArray {
+internal fun playableWav(sampleCount: Int = 16, sampleRate: Int = 16_000): ByteArray {
     val dataSize = sampleCount * 2
     return ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN).apply {
         put("RIFF".encodeToByteArray())
@@ -153,8 +203,8 @@ internal fun playableWav(sampleCount: Int = 16): ByteArray {
         putInt(16)
         putShort(1.toShort())
         putShort(1.toShort())
-        putInt(16_000)
-        putInt(32_000)
+        putInt(sampleRate)
+        putInt(sampleRate * 2)
         putShort(2.toShort())
         putShort(16.toShort())
         put("data".encodeToByteArray())

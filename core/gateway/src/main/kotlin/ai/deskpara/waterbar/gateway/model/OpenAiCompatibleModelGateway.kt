@@ -2,7 +2,9 @@ package ai.deskpara.waterbar.gateway.model
 
 import ai.deskpara.waterbar.contracts.ContractViolationException
 import ai.deskpara.waterbar.contracts.PerceptionResult
+import ai.deskpara.waterbar.contracts.PerceptionResultDto
 import ai.deskpara.waterbar.contracts.PerceptionResultFactory
+import ai.deskpara.waterbar.contracts.PerceptionStatus
 import ai.deskpara.waterbar.contracts.TurnResponse
 import ai.deskpara.waterbar.contracts.TurnResponseFactory
 import ai.deskpara.waterbar.domain.MediaKind
@@ -27,6 +29,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -47,22 +50,25 @@ class OpenAiCompatibleModelGateway(
     private val config: ModelGatewayConfig,
     private val schemas: GatewaySchemas,
     private val monotonicNanos: () -> Long = System::nanoTime,
+    private val debugLog: (String) -> Unit = {},
 ) : ModelGateway {
     private val client = baseClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
+        .readTimeout(config.operationTimeoutMs, TimeUnit.MILLISECONDS)
+        .writeTimeout(config.operationTimeoutMs, TimeUnit.MILLISECONDS)
         .build()
 
     override suspend fun turn(request: TurnGatewayRequest): GatewayResult<TurnResponse> {
         validateRequest(request.systemPrompt, request.effectId)
         val history = parseCanonicalObject(request.history.json)
-        val body = encodeModelRequest(
+        val body = encodeStructuredModelRequest(
             systemInstruction = request.systemPrompt,
             userContent = Json.encodeToJsonElement(JsonObject.serializer(), history),
             schemaName = "turn_response",
             schema = schemas.turnResponse,
         )
-        return execute(body, request.effectId) { TurnResponseFactory.parse(it) }
+        return execute(body, request.effectId, "turn") { TurnResponseFactory.parse(it) }
     }
 
     override suspend fun perceive(request: PerceptionGatewayRequest): GatewayResult<PerceptionResult> {
@@ -70,51 +76,80 @@ class OpenAiCompatibleModelGateway(
         require(request.prompt.isNotBlank() && request.prompt.length <= 800 &&
             FORBIDDEN_PROMPT_PATTERNS.none { it.containsMatchIn(request.prompt) })
         val admitted = admitMedia(request.media)
-        if (admitted is MediaAdmission.Failure) return GatewayResult.Failure(admitted.reason)
+        if (admitted is MediaAdmission.Failure) {
+            debugLog("model_result operation=perception effect_id=${request.effectId} failure=${admitted.reason.name} phase=media_admission")
+            return GatewayResult.Failure(admitted.reason)
+        }
         admitted as MediaAdmission.Success
-        val body = encodeModelRequest(
+        val body = encodeTextModelRequest(
             systemInstruction = request.systemInstruction,
             userContent = buildJsonArray {
                 add(buildJsonObject { put("type", "text"); put("text", request.prompt) })
                 admitted.media.forEach { media -> add(mediaPart(media)) }
             },
-            schemaName = "perception_result",
-            schema = schemas.perceptionResult,
         )
-        return execute(body, request.effectId) { PerceptionResultFactory.parse(it) }
+        return execute(body, request.effectId, "perception", ResponseContent.TEXT) { observation ->
+            PerceptionResultFactory.create(PerceptionResultDto(PerceptionStatus.OK, observation, 1.0))
+        }
     }
 
     private suspend fun <T> execute(
         body: ByteArray,
         effectId: String,
+        operation: String,
+        responseContent: ResponseContent = ResponseContent.JSON_OBJECT,
         validate: (String) -> T,
     ): GatewayResult<T> {
-        if (body.size > MAX_GATEWAY_BODY_BYTES) return GatewayResult.Failure(GatewayFailure.BODY_TOO_LARGE)
+        if (body.size > MAX_GATEWAY_BODY_BYTES) {
+            debugLog("model_result operation=$operation effect_id=$effectId failure=${GatewayFailure.BODY_TOO_LARGE.name}")
+            return GatewayResult.Failure(GatewayFailure.BODY_TOO_LARGE)
+        }
         val started = monotonicNanos()
-        return try {
+        val result = try {
             withTimeout(config.validationTimeoutMs) {
                 withTimeout(config.operationTimeoutMs) {
                     val first = perform(body, effectId, started)
                     val attempt = if (canRetry(first.response, started)) {
                         val retryAfterSeconds = first.response.header("Retry-After")!!.toLong()
+                        debugLog(
+                            "model_retry operation=$operation effect_id=$effectId status=${first.response.code} " +
+                                "retry_after_seconds=$retryAfterSeconds",
+                        )
                         first.close()
                         delay(retryAfterSeconds * 1_000)
                         perform(body, effectId, started)
                     } else {
                         first
                     }
-                    classify(attempt, validate)
+                    var result = classify(attempt, operation, effectId, responseContent, validate)
+                    while (result == GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)) {
+                        delay(MALFORMED_JSON_RETRY_DELAY_MS)
+                        result = classify(
+                            perform(body, effectId, started),
+                            operation,
+                            effectId,
+                            responseContent,
+                            validate,
+                        )
+                    }
+                    result
                 }
             }
-        } catch (_: TimeoutCancellationException) {
+        } catch (error: TimeoutCancellationException) {
+            debugException(operation, effectId, error)
             GatewayResult.Failure(GatewayFailure.TIMEOUT)
         } catch (cancelled: CancellationException) {
+            debugLog("model_result operation=$operation effect_id=$effectId cancelled=true")
             throw cancelled
-        } catch (_: InterruptedIOException) {
+        } catch (error: InterruptedIOException) {
+            debugException(operation, effectId, error)
             GatewayResult.Failure(GatewayFailure.TIMEOUT)
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            debugException(operation, effectId, error)
             GatewayResult.Failure(GatewayFailure.TRANSPORT_AMBIGUOUS)
         }
+        debugResult(operation, effectId, result)
+        return result
     }
 
     private fun canRetry(response: Response, startedNanos: Long): Boolean {
@@ -144,18 +179,44 @@ class OpenAiCompatibleModelGateway(
     private fun remainingOperationMs(startedNanos: Long): Long =
         config.operationTimeoutMs - (monotonicNanos() - startedNanos).coerceAtLeast(0) / 1_000_000
 
-    private suspend fun <T> classify(attempt: Attempt, validate: (String) -> T): GatewayResult<T> {
+    private suspend fun <T> classify(
+        attempt: Attempt,
+        operation: String,
+        effectId: String,
+        responseContent: ResponseContent,
+        validate: (String) -> T,
+    ): GatewayResult<T> {
         val cancellation = currentCoroutineContext().job.invokeOnCompletion { cause ->
             if (cause is CancellationException) attempt.call.cancel()
         }
         return try {
-            withContext(Dispatchers.IO) { attempt.response.use { classifyResponse(it, validate) } }
+            withContext(Dispatchers.IO) {
+                attempt.response.use { classifyResponse(it, operation, effectId, responseContent, validate) }
+            }
         } finally {
             cancellation.dispose()
         }
     }
 
-    private fun <T> classifyResponse(response: Response, validate: (String) -> T): GatewayResult<T> {
+    private fun <T> classifyResponse(
+        response: Response,
+        operation: String,
+        effectId: String,
+        responseContent: ResponseContent,
+        validate: (String) -> T,
+    ): GatewayResult<T> {
+        val mime = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+        val bytes = response.body.source().readBounded(MAX_GATEWAY_BODY_BYTES + 1)
+        val oversized = bytes.size > MAX_GATEWAY_BODY_BYTES
+        debugLog(
+            "model_http operation=$operation effect_id=$effectId status=${response.code} " +
+                "mime=${mime ?: "none"} response_bytes=${bytes.size} oversized=$oversized",
+        )
+        if (oversized) {
+            debugLog("model_response_body operation=$operation effect_id=$effectId omitted=response_too_large")
+            return GatewayResult.Failure(GatewayFailure.RESPONSE_TOO_LARGE)
+        }
+        debugLog("model_response_body operation=$operation effect_id=$effectId body=${bytes.decodeToString()}")
         when (response.code) {
             401 -> return GatewayResult.Failure(GatewayFailure.UNAUTHORIZED)
             429 -> return GatewayResult.Failure(GatewayFailure.RATE_LIMITED)
@@ -163,13 +224,11 @@ class OpenAiCompatibleModelGateway(
             in 300..399 -> return GatewayResult.Failure(classifyRedirect(response))
         }
         if (!response.isSuccessful) return GatewayResult.Failure(GatewayFailure.HTTP_STATUS)
-        if (response.body.contentType()?.let { "${it.type}/${it.subtype}" } != "application/json") {
+        if (mime != "application/json") {
             return GatewayResult.Failure(GatewayFailure.WRONG_MIME)
         }
-        val bytes = response.body.source().readBounded(MAX_GATEWAY_BODY_BYTES + 1)
-        if (bytes.size > MAX_GATEWAY_BODY_BYTES) return GatewayResult.Failure(GatewayFailure.RESPONSE_TOO_LARGE)
         val inner = try {
-            val envelope = STRICT_JSON.decodeFromString<ProviderEnvelope>(bytes.decodeToString())
+            val envelope = PROVIDER_JSON.decodeFromString<ProviderEnvelope>(bytes.decodeToString())
             if (envelope.choices.size != 1) return GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)
             envelope.choices.single().message.content
         } catch (_: SerializationException) {
@@ -177,16 +236,42 @@ class OpenAiCompatibleModelGateway(
         } catch (_: IllegalArgumentException) {
             return GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)
         }
-        try {
-            STRICT_JSON.parseToJsonElement(inner).requireObject()
-        } catch (_: Exception) {
-            return GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)
+        val content = when (responseContent) {
+            ResponseContent.JSON_OBJECT -> normalizeProviderJson(inner)
+            ResponseContent.TEXT -> inner
+        }
+        val contentLabel = when (responseContent) {
+            ResponseContent.JSON_OBJECT -> "json"
+            ResponseContent.TEXT -> "text"
+        }
+        debugLog("model_content operation=$operation effect_id=$effectId $contentLabel=$content")
+        if (responseContent == ResponseContent.JSON_OBJECT) {
+            try {
+                STRICT_JSON.parseToJsonElement(content).requireObject()
+            } catch (_: Exception) {
+                return GatewayResult.Failure(GatewayFailure.MALFORMED_JSON)
+            }
         }
         return try {
-            GatewayResult.Success(validate(inner))
+            GatewayResult.Success(validate(content))
         } catch (_: ContractViolationException) {
             GatewayResult.Failure(GatewayFailure.SCHEMA_INVALID)
         }
+    }
+
+    private fun debugException(operation: String, effectId: String, error: Exception) {
+        debugLog(
+            "model_exception operation=$operation effect_id=$effectId type=${error.javaClass.simpleName} " +
+                "message=${error.message.orEmpty()}",
+        )
+    }
+
+    private fun <T> debugResult(operation: String, effectId: String, result: GatewayResult<T>) {
+        val outcome = when (result) {
+            is GatewayResult.Success -> "success=true"
+            is GatewayResult.Failure -> "failure=${result.reason.name}"
+        }
+        debugLog("model_result operation=$operation effect_id=$effectId $outcome")
     }
 
     private fun classifyRedirect(response: Response): GatewayFailure {
@@ -199,11 +284,33 @@ class OpenAiCompatibleModelGateway(
         }
     }
 
-    private fun encodeModelRequest(
+    private fun encodeStructuredModelRequest(
         systemInstruction: String,
         userContent: JsonElement,
         schemaName: String,
         schema: JsonObject,
+    ): ByteArray = encodeModelRequest(
+        systemInstruction,
+        userContent,
+        buildJsonObject {
+            put("type", "json_schema")
+            put("json_schema", buildJsonObject {
+                put("name", schemaName)
+                put("strict", true)
+                put("schema", schema)
+            })
+        },
+    )
+
+    private fun encodeTextModelRequest(
+        systemInstruction: String,
+        userContent: JsonElement,
+    ): ByteArray = encodeModelRequest(systemInstruction, userContent, responseFormat = null)
+
+    private fun encodeModelRequest(
+        systemInstruction: String,
+        userContent: JsonElement,
+        responseFormat: JsonObject?,
     ): ByteArray {
         val root = buildJsonObject {
             put("model", config.modelId)
@@ -218,14 +325,7 @@ class OpenAiCompatibleModelGateway(
                     }
                 })
             })
-            put("response_format", buildJsonObject {
-                put("type", "json_schema")
-                put("json_schema", buildJsonObject {
-                    put("name", schemaName)
-                    put("strict", true)
-                    put("schema", schema)
-                })
-            })
+            responseFormat?.let { put("response_format", it) }
             put("stream", false)
         }
         return STRICT_JSON.encodeToString(JsonObject.serializer(), root).encodeToByteArray()
@@ -234,6 +334,25 @@ class OpenAiCompatibleModelGateway(
     private fun validateRequest(systemInstruction: String, effectId: String) {
         require(systemInstruction.isNotBlank() && systemInstruction.length <= 8_000)
         validateRequestToken(effectId)
+    }
+
+    private fun normalizeProviderJson(value: String): String {
+        var normalized = value.trim()
+        listOf("```json", "```JSON", "```").firstOrNull(normalized::startsWith)?.let { fence ->
+            normalized = normalized.removePrefix(fence).trim()
+        }
+        if (normalized.endsWith("```")) normalized = normalized.removeSuffix("```").trim()
+        val objectValue = runCatching { STRICT_JSON.parseToJsonElement(normalized).requireObject() }.getOrNull()
+            ?: return normalized
+        val reply = objectValue["reply"] as? JsonPrimitive
+        val speak = objectValue["speak"] as? JsonPrimitive
+        if (reply?.isString == true && speak?.isString == true && speak.content == reply.content) {
+            return STRICT_JSON.encodeToString(
+                JsonObject.serializer(),
+                JsonObject(objectValue + ("speak" to JsonPrimitive(true))),
+            )
+        }
+        return normalized
     }
 
     private fun parseCanonicalObject(value: String): JsonObject {
@@ -248,7 +367,10 @@ class OpenAiCompatibleModelGateway(
     private fun mediaPart(media: AdmittedMedia): JsonObject = when (media.kind) {
         MediaKind.AUDIO -> buildJsonObject {
             put("type", "input_audio")
-            put("input_audio", buildJsonObject { put("data", media.base64); put("format", "wav") })
+            put("input_audio", buildJsonObject {
+                put("data", "data:audio/wav;base64,${media.base64}")
+                put("format", "wav")
+            })
         }
         MediaKind.IMAGE -> buildJsonObject {
             put("type", "image_url")
@@ -323,6 +445,10 @@ class OpenAiCompatibleModelGateway(
     private data class Attempt(val call: Call, val response: Response) : AutoCloseable {
         override fun close() = response.close()
     }
+    private enum class ResponseContent {
+        JSON_OBJECT,
+        TEXT,
+    }
     private sealed interface MediaAdmission {
         data class Success(val media: List<AdmittedMedia>) : MediaAdmission
         data class Failure(val reason: GatewayFailure) : MediaAdmission
@@ -335,6 +461,7 @@ class OpenAiCompatibleModelGateway(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val RETRY_STATUSES = setOf(408, 429, 502, 503, 504)
+        private const val MALFORMED_JSON_RETRY_DELAY_MS = 100L
         private val MP4_BRANDS = setOf("isom", "iso2", "avc1", "mp41", "mp42")
         private val FORBIDDEN_PROMPT_PATTERNS = listOf(
             Regex("https?://|www\\.", RegexOption.IGNORE_CASE),
@@ -352,6 +479,14 @@ class OpenAiCompatibleModelGateway(
             allowSpecialFloatingPointValues = false
             explicitNulls = true
             encodeDefaults = true
+            allowTrailingComma = false
+        }
+        private val PROVIDER_JSON = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = false
+            isLenient = false
+            allowSpecialFloatingPointValues = false
+            explicitNulls = true
             allowTrailingComma = false
         }
     }

@@ -66,6 +66,11 @@ class GatewayConversationPortsTest {
         assertEquals(turnProperties.keys, turnSchema.requiredFields())
         assertEquals(setOf("type"), turnProperties.getValue("reply").jsonObject.keys)
         assertEquals(
+            setOf("neutral", "annoyed_cute", "soft", "happy", "quiet", "confused", "supportive"),
+            turnProperties.getValue("mood").jsonObject.getValue("enum").jsonArray
+                .map { it.jsonPrimitive.content }.toSet(),
+        )
+        assertEquals(
             setOf("moemoe", "nyanya", "oishikunare", "moemoekyuun"),
             turnProperties.getValue("magic_audio").jsonObject.getValue("anyOf").jsonArray[1]
                 .jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet(),

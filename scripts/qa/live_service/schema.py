@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, assert_never
 
 from pydantic import (
     BaseModel,
@@ -174,13 +174,6 @@ class PerceptionResult(StrictModel):
         return value
 
 
-RESULT_MODELS: dict[ResultKind, type[StrictModel] | None] = {
-    ResultKind.TURN: TurnResult,
-    ResultKind.PERCEPTION: PerceptionResult,
-    ResultKind.WAV: None,
-}
-
-
 def parse_json_value(content: bytes | str) -> JsonValue:
     return JSON_VALUE.validate_json(content)
 
@@ -191,15 +184,22 @@ def classify_json_response(content: bytes, result_kind: ResultKind) -> Classific
         if not isinstance(outer, dict):
             return Classification.MALFORMED_JSON
         envelope = ProviderEnvelope.model_validate(outer)
-        inner = parse_json_value(envelope.choices[0].message.content)
+        content = envelope.choices[0].message.content
+        match result_kind:
+            case ResultKind.PERCEPTION:
+                return Classification.PASS
+            case ResultKind.TURN:
+                validator = TurnResult
+            case ResultKind.WAV:
+                return Classification.SCHEMA_INVALID
+            case unreachable:
+                assert_never(unreachable)
+        inner = parse_json_value(content)
         if not isinstance(inner, dict):
             return Classification.MALFORMED_JSON
     except ValidationError:
         return Classification.MALFORMED_JSON
     try:
-        validator = RESULT_MODELS[result_kind]
-        if validator is None:
-            return Classification.SCHEMA_INVALID
         _ = validator.model_validate(inner)
     except ValidationError:
         return Classification.SCHEMA_INVALID

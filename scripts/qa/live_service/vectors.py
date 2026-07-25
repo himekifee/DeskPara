@@ -11,6 +11,25 @@ from pydantic import ConfigDict, TypeAdapter
 from .models import JsonValue
 
 MODEL: Final = "qwen3.5-omni-flash"
+SUPPORTED_RESPONSE_SCHEMA_KEYWORDS: Final = frozenset(
+    {
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "enum",
+        "anyOf",
+        "$ref",
+        "$defs",
+        "items",
+        "prefixItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+    }
+)
 JSON_OBJECT: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(
     dict[str, JsonValue],
     config=ConfigDict(strict=True, allow_inf_nan=False),
@@ -38,8 +57,35 @@ def write_vector(path: Path, value: JsonValue) -> None:
     _ = path.write_bytes(compact_json(value))
 
 
+def project_response_schema(schema: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    projected: dict[str, JsonValue] = {}
+    for keyword, value in schema.items():
+        if keyword not in SUPPORTED_RESPONSE_SCHEMA_KEYWORDS:
+            continue
+        if keyword in {"properties", "$defs"}:
+            if not isinstance(value, dict):
+                raise ValueError(f"{keyword} must be an object")
+            projected[keyword] = {
+                name: project_response_schema(child)
+                if isinstance(child, dict)
+                else child
+                for name, child in value.items()
+            }
+        elif keyword in {"anyOf", "prefixItems"}:
+            if not isinstance(value, list):
+                raise ValueError(f"{keyword} must be an array")
+            projected[keyword] = [
+                project_response_schema(child) if isinstance(child, dict) else child
+                for child in value
+            ]
+        elif keyword in {"items", "additionalProperties"} and isinstance(value, dict):
+            projected[keyword] = project_response_schema(value)
+        else:
+            projected[keyword] = value
+    return projected
+
+
 def perception_request(
-    schema: dict[str, JsonValue],
     media_parts: tuple[str, ...],
     encoded_media: dict[str, str],
 ) -> dict[str, JsonValue]:
@@ -85,14 +131,6 @@ def perception_request(
             },
             {"role": "user", "content": parts},
         ],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "perception_result",
-                "strict": True,
-                "schema": schema,
-            },
-        },
         "stream": False,
     }
 
@@ -105,7 +143,7 @@ def generate_vectors(repo_root: Path, output_root: Path) -> None:
     turn_schema_path = schema_root / "turn-response-v1.schema.json"
     perception_schema_path = schema_root / "perception-result-v1.schema.json"
     turn_schema = read_json_object(turn_schema_path)
-    perception_schema = read_json_object(perception_schema_path)
+    turn_schema = project_response_schema(turn_schema)
     encoded_media = {
         "audio": base64.b64encode(
             (media_root / "synthetic-silence.wav").read_bytes()
@@ -147,22 +185,22 @@ def generate_vectors(repo_root: Path, output_root: Path) -> None:
         (
             "perception_audio",
             "perception-audio-request.json",
-            perception_request(perception_schema, ("audio",), encoded_media),
+            perception_request(("audio",), encoded_media),
         ),
         (
             "perception_image",
             "perception-image-request.json",
-            perception_request(perception_schema, ("image",), encoded_media),
+            perception_request(("image",), encoded_media),
         ),
         (
             "perception_video",
             "perception-video-request.json",
-            perception_request(perception_schema, ("video",), encoded_media),
+            perception_request(("video",), encoded_media),
         ),
         (
             "perception_audio_video",
             "perception-audio-video-request.json",
-            perception_request(perception_schema, ("audio", "video"), encoded_media),
+            perception_request(("audio", "video"), encoded_media),
         ),
         ("tts", "tts-request.json", {"input": "SYNTHETIC_REPLY_NON_USER_V1"}),
     )

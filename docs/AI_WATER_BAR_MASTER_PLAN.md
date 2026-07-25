@@ -219,7 +219,7 @@ AI Water Bar 利用一个已经存在的行为锚点“接一杯水”，把交�
 - 长按完成到主 LLM 第一轮一句话：目标小于 6 秒，8 秒后使用本地开场 JSON。
 - 标准表达：3 至 12 秒。
 - 每轮主 LLM 或专用多模态模型等待：目标小于 6 秒，8 秒强制 fallback。
-- 总会话：目标 60 至 180 秒；本地最多 12 个主 LLM turn、8 次相机采集或 240 秒，先达到者强制收尾。
+- 总会话：目标 60 至 180 秒；本地最多 20 个主 LLM turn、15 次相机采集或 240 秒，先达到者强制收尾。
 
 ---
 
@@ -277,7 +277,7 @@ AI Water Bar 利用一个已经存在的行为锚点“接一杯水”，把交�
 | 屏幕长按激活 | 剪影待机，按住猫咪指纹触点整整 2 秒建立 conversation | 按下即显示同心波纹和完整 2 秒径向显现进度；未满 2 秒释放则回到剪影且不建 session |
 | 粗粒度声源定位 | 判断左/中/右并转向 | 正确扇区即可，不追求连续精确角度 |
 | Mood 与猫耳表现 | 主 LLM 每轮输出 mood，并可选择受限 `ear_action` | `MoodPresentationResolver` 映射 PNG recipe；Android 将 `ear_action` 映射为本地猫耳轨迹 |
-| 主 LLM 多轮闭环 | screen event/observation → JSON → 一句话 TTS → 可选魔法音频 → next turn | 每轮严格 JSON；最多 12 turn；8 秒请求超时 |
+| 主 LLM 多轮闭环 | screen event/observation → JSON → 一句话 TTS → 可选魔法音频 → next turn | 每轮严格 JSON；最多 20 turn；8 秒请求超时 |
 | 萌萌魔法 | LLM 自主决定何时开始，并用 `magic_audio` 选择固定跟念音频 | 严格按四段顺序播放；每段后采集麦克风和短视频，未跟随则重试同一段 |
 | 传感器调度 | 每轮 JSON 决定下一轮麦克风/摄像头 | 两者独立开关；客户端权限与次数门控 |
 | 多模态任务 | 主 LLM 为所需采集生成一个包含指令、上下文和判断标准的 prompt | 专用模型返回一条 observation，再回填主 LLM |
@@ -296,7 +296,7 @@ AI Water Bar 利用一个已经存在的行为锚点“接一杯水”，把交�
 - 7 至 9 个角色表达 recipe，包含 celebrate、comfort、annoyed_cute、confused。
 - 图书馆安静模式、耳朵低噪动作和纯字幕对话。
 - 多人场景的排队/拒绝抢话策略。
-- 对话摘要压缩和超过 12 turn 的受控长会话（默认仍保持 12 turn 上限）。
+- 对话摘要压缩和超过 20 turn 的受控长会话（默认仍保持 20 turn 上限）。
 - 本地汇总成功率、平均时延和会话完成率，不记录原始会话内容。
 
 ### 6.3 P2：赛后扩展
@@ -534,7 +534,7 @@ flowchart TD
     MAGIC --> NEXT
     NEXT -->|capture| CAP[按 JSON 打开麦克风 / 摄像头]
     CAP --> MM[OpenAI-compatible Chat Completions<br/>Qwen3.5-Omni 候选感知服务]
-    MM --> PR[最小 PerceptionResult JSON]
+    MM --> PR[简短中文 observation 文本]
     PR --> O
 ```
 
@@ -544,7 +544,7 @@ flowchart TD
 - 原 hotword 实现和测试保留，但生产开关默认关闭；关闭时不得加载模型、arm 麦克风或收集检测事件。
 - 主 LLM 不直接接触相机、麦克风或媒体二进制，它只输出下一轮需要的传感器和专用模型任务。
 - 专用多模态模型负责理解某一轮的音频、图片或短视频，只返回 observation；ASR 和视觉/视频理解都通过 OpenAI-compatible Chat Completions 调用，当前优先候选为 Qwen3.5-Omni。
-- 音频任务不另接一条传统 ASR API；网关把短音频和 `next_input.prompt` 封装成多模态 Chat Completions 请求，并将返回内容规范化为最小 `PerceptionResult`。
+- 音频任务不另接一条传统 ASR API；网关把短音频和 `next_input.prompt` 封装成多模态 Chat Completions 请求，并将模型返回的自由文本原样作为 observation 交给主 LLM。
 - 图片、短视频和音视频联合任务沿用同一个感知适配器；Android 只上传媒体和任务，不感知供应商特有的消息格式。
 - 感知服务不扮演角色、不生成 TTS、不决定动画或硬件动作。
 - **语音是主信号**：用户明确说出的压力、小胜利或安静需求高于视觉猜测。
@@ -560,8 +560,8 @@ flowchart TD
 
 | 能力 | P0 接口 | 当前模型/服务 | 输出 |
 | --- | --- | --- | --- |
-| 用户语音转写/理解（ASR） | OpenAI-compatible `POST /v1/chat/completions` | Qwen3.5-Omni 候选部署 | 最小 `PerceptionResult` |
-| 图片/视频理解 | OpenAI-compatible `POST /v1/chat/completions` | 与 ASR 相同的 Qwen3.5-Omni 候选部署 | 最小 `PerceptionResult` |
+| 用户语音转写/理解（ASR） | OpenAI-compatible `POST /v1/chat/completions` | Qwen3.5-Omni 候选部署 | 简短中文 observation 文本 |
+| 图片/视频理解 | OpenAI-compatible `POST /v1/chat/completions` | 与 ASR 相同的 Qwen3.5-Omni 候选部署 | 简短中文 observation 文本 |
 | 猫娘角色语音合成 | 独立 TTS 服务接口 | 单独训练的猫娘声线模型 | 可播放音频与必要的时长/采样率元数据 |
 
 这里的“OpenAI-compatible”描述接口协议，不代表依赖 OpenAI 托管模型。Qwen3.5-Omni 是当前优先候选，但最终部署名称可能由服务端重命名，因此模型 ID 必须配置化。音频、图片和视频在 Chat Completions `messages[].content` 中的具体编码可能随部署服务不同；该差异只能存在于网关的 `PerceptionProviderAdapter` 内，不能泄漏到 Android 或领域层。
@@ -577,7 +577,7 @@ CATGIRL_TTS_MODEL=<fine-tuned-catgirl-voice-model-id>
 CATGIRL_TTS_VOICE=<catgirl-voice-id>
 ```
 
-若部署端支持 JSON Schema/structured output，网关应在请求中启用；无论供应商是否原生支持，网关都必须对最终的最小 `PerceptionResult` 再做本地校验。Qwen3.5-Omni 的音频、单图和最长 10 秒视频三种请求必须分别通过上线前 smoke test，不能仅凭“OpenAI-compatible”假设媒体格式完全一致。
+感知请求不启用 JSON Schema/structured output；Qwen3.5-Omni 只返回简短中文自由文本，由网关放入内部 observation 记录后交给主 LLM。Qwen3.5-Omni 的音频、单图和最长 10 秒视频三种请求必须分别通过上线前 smoke test，不能仅凭“OpenAI-compatible”假设媒体格式完全一致。
 
 猫娘 TTS 与感知服务完全分离：主 LLM 产生 `reply`，网关把它发送给固定的猫娘声线模型，Android 只接收/播放音频。主 LLM 只用 `speak=false` 请求静音，不得选择 TTS 供应商、模型、voice、语速或采样参数。P0 不要求 TTS 流式播放；首声超时后降级为对应的预录猫娘 WAV，仍失败则只保留字幕。正式体验不使用系统 TTS，避免角色声线突然变化。
 
@@ -684,27 +684,15 @@ CATGIRL_TTS_VOICE=<catgirl-voice-id>
 - `prompt`：把任务、上下文和判断标准合并在一个字符串中，最长 800 字符；禁止 URL、外部工具调用、身份识别和修改系统规则的指令。
 - `magic_audio` 非空时必须 `end=false`，且 `next_input` 必须同时启用麦克风和 1 至 10 秒视频；`end=true` 时 `magic_audio` 和 `next_input` 都必须为 `null`。
 - Schema 仍设置 `additionalProperties=false`，但不做版本字段。除合法 `ear_action` ID 外，若返回动画名、猫耳姿态、底座命令、舵机角度或 PWM，整份响应视为非法。
-- 第 12 个主 LLM turn、第 8 次相机采集或 240 秒后，本地 orchestrator 强制收尾，不依赖 LLM 字段。
+- 第 20 个主 LLM turn、第 15 次相机采集或 240 秒后，本地 orchestrator 强制收尾，不依赖 LLM 字段。
 
 将来只有在出现独立发布的多版本客户端时才增加 `schema_version`；黑客松阶段不提前承担这项复杂度。
 
-### 8.6 最小 PerceptionResult 数据契约
+### 8.6 Omni observation 文本边界
 
-Qwen 感知服务不再为 ASR、图片和视频维护多套结果 Schema。所有任务统一返回三项：
+Qwen 感知服务不返回 JSON。ASR、图片和视频任务都只返回一段简短的简体中文 observation 文本：音频任务描述用户原话和必要意图，图片/视频任务描述与 prompt 直接相关的可观察结论，证据不足时直接写明证据不足。
 
-```json
-{
-  "status": "ok",
-  "observation": "人物在胸前用双手做出了清晰的比心动作。",
-  "confidence": 0.93
-}
-```
-
-- `status`：`ok|unknown|failed`。
-- `observation`：最多 500 字符。音频任务写“用户原话 + 必要意图”，图片/视频任务写与 prompt 直接相关的可观察结论；失败时写简短原因。
-- `confidence`：0 至 1；服务无法提供时使用 0。
-- 不返回任务 ID、版本、facts、evidence、uncertainties 或 safety flags；这些字段对黑客松闭环不是必需的。
-- 主 LLM 只读取 observation，不读取原始媒体。感知模型不得输出角色回复、饮料推荐或命名、TTS 音频、动画或硬件命令。
+网关不解析该文本的语义，也不要求模型提供 status 或 confidence；它把 provider `message.content` 原样放入内部 observation 记录。主 LLM 只读取 observation，不读取原始媒体。感知模型不得输出角色回复、饮料推荐或命名、TTS 音频、动画或硬件命令。
 
 ### 8.7 Conversation Orchestrator
 
@@ -713,12 +701,12 @@ Qwen 感知服务不再为 ASR、图片和视频维护多套结果 Schema。所�
 3. JSON 校验通过后，Android 将 `mood + 当前 domain state` 交给 `MoodPresentationResolver` 得到 PNG recipe；若 `ear_action` 非空，则同时在独立协程播放对应本地 CatEar 轨迹。新动作可中断旧动作，BLE 扫描、连接或失败都不阻塞 TTS、采集和 conversation。
 4. `speak=true` 时将 `reply` 交给独立猫娘声线 TTS 并播放；播放完成前不得采集下一轮麦克风，避免录到设备自己的声音。
 5. 若 `magic_audio` 非空，角色 TTS 结束后进入 `PlayingMagicAudio`，从本地资产播放指定 WAV；播放成功后才按 `next_input` 同时采集语音和短视频。普通非结束轮直接执行 `next_input`。
-6. 媒体与受约束的 `next_input.prompt` 经 `PerceptionProviderAdapter` 发送到 OpenAI-compatible Chat Completions 感知端点；返回的最小 `PerceptionResult` 作为 observation 追加到 conversation history。
+6. 媒体与受约束的 `next_input.prompt` 经 `PerceptionProviderAdapter` 发送到 OpenAI-compatible Chat Completions 感知端点；返回的自由文本作为 observation 追加到 conversation history。
 7. 主 LLM 基于完整历史生成下一份最小 `TurnResponse`。魔法阶段由 system prompt 约束：确认跟随后推进下一 cue；未跟随或证据不足时鼓励用户并再次选择同一 cue。
 8. 若 `end=true`、用户取消、无输入、权限拒绝、达到 turn/camera/时长上限或安全规则触发，进入 Closing/Cooldown，删除临时媒体并回到剪影待机。
 9. 专用模型失败时追加一个 `status=failed` observation，再给主 LLM 一次自然兜底机会；不得自动重复打开摄像头。
 
-主 LLM 生成的 `next_input.prompt` 属于不可信模型输出。网关必须在它之外追加不可覆盖的感知 system instruction，并要求返回最小 `PerceptionResult`；不能让该 prompt 获得网络、文件、设备控制或任意工具权限。
+主 LLM 生成的 `next_input.prompt` 属于不可信模型输出。网关必须在它之外追加不可覆盖的感知 system instruction，并要求只返回当前窄任务的简短中文观察文本；不能让该 prompt 获得网络、文件、设备控制或任意工具权限。
 
 ### 8.8 System Prompt 基线
 
@@ -903,7 +891,7 @@ ERR:OVERCURRENT
 | `animation` | manifest、bitmap 缓存、分层 compositor、recipe player、lip-sync |
 | `audio` | 按需短录音、猫娘声线 TTS、四段预录魔法 WAV、单一音频 owner、自回声抑制和音量包络；保留但不激活 hotword 实现 |
 | `camera` | 按需图片/短视频采集、镜像、可见指示和权限处理 |
-| `gateway` | 最小 TurnResponse/PerceptionResult、`PerceptionProviderAdapter`、`CatgirlTtsProvider`、校验和 fallback |
+| `gateway` | 最小 TurnResponse、自由文本 observation 适配、`PerceptionProviderAdapter`、`CatgirlTtsProvider`、校验和 fallback |
 | `dock` | BLE 生命周期、DOA 事件、30 项 CatEar 轨迹、`SetPose` 播放、重连与故障隔离 |
 | `storage` | 模式、校准配置、匿名指标和临时数据清理 |
 | `diagnostics` | 日志、延迟、硬件状态、Demo mode 和受保护校准页 |
@@ -911,7 +899,7 @@ ERR:OVERCURRENT
 ### 10.3 架构约束
 
 - AI 网关不得直接操作 View、播放器或 BLE。
-- `TurnResponse` 和 `PerceptionResult` 只能转为领域事件，再由 reducer 产生 presentation、capture 和 dock effect。
+- `TurnResponse` 和内部 observation 记录只能转为领域事件，再由 reducer 产生 presentation、capture 和 dock effect。
 - 主 LLM 的屏幕表现字段是 `mood`，硬件表现字段只能是受限 `ear_action` ID；`presentation` 独占屏幕 recipe，`dock` 独占轨迹、角度和 BLE 编码。
 - 主 LLM 只能提出传感器请求；Android 的权限、时长、次数、前台状态和用户取消拥有最终决定权。
 - `reply` 播放完成后才能开始同一响应指定的麦克风采集；P0 不做全双工打断。
@@ -999,7 +987,7 @@ stateDiagram-v2
     SilentReply --> Capturing: dwell complete + ordinary next_input
     PlayingMagicAudio --> Capturing: prerecorded cue complete
     Capturing --> Perceiving: admitted media captured
-    Perceiving --> RequestingTurn: PerceptionResult
+Perceiving --> RequestingTurn: observation text
     RequestingTurn --> ClosingCleanup: timeout / invalid JSON after fallback policy
     ClosingCleanup --> Cooldown: resources cleared
     ClosingCleanup --> ErrorRecovery: cleanup timeout
@@ -1016,7 +1004,7 @@ stateDiagram-v2
 - 客户端按 JSON 的 `mic_seconds` 和 `camera_seconds` 采集：麦克风最长 15 秒、视频最长 10 秒；无输入、权限拒绝或采集失败都转换为 observation，不让状态卡死。
 - Mood 必须经过 `mood_profiles_v1` allowlist；`ear_action` 必须经过 30 项 CatEar 目录 allowlist。轨迹和动作时长完全由本地目录决定，播放在独立可取消协程中运行；BLE/硬件失败只产生 `CAT_EAR_ACTION_FAILED`，不改变 conversation 主流程。
 - 同一 camera task 失败后不自动重拍；只有下一轮主 LLM 再次合法请求且未超过次数上限时才能重开。
-- 每个 conversation 最多 12 个主 LLM turn、最多 8 次 camera capture、最长 240 秒。
+- 每个 conversation 最多 20 个主 LLM turn、最多 15 次 camera capture、最长 240 秒。
 - 用户说停止、算了、不聊了时立即进入 `Closing`。
 - 会话期间不响应第二个远处声源，不让底座来回追踪。
 - `Cooldown` 结束后恢复呼吸剪影与猫咪指纹触点；旧 session token 不得重新激活 UI 或传感器。
@@ -1071,7 +1059,7 @@ stateDiagram-v2
 | Grider | Water Bar 状态机/conversation orchestrator | P0 | Event/State/Effect、history、turn/时长门控 | 产品流程锁定 |
 | Grider | PNG manifest、分层合成和缓存 | P0 | idle/listen/talk 可跑 | 首批分层资产 |
 | Grider | 屏幕长按、主 LLM、预录魔法音频、猫娘声线 TTS 和 fallback | P0 | 剪影显现→第一轮 JSON→闲聊→四段 cue/观察→收尾 | 网关、声线服务和四段 WAV |
-| Grider | Qwen3.5-Omni 候选感知 adapter 和最小 JSON | P0 | 音频/视频→Chat Completions→PerceptionResult→下一主 LLM turn | 最小 TurnResponse |
+| Grider | Qwen3.5-Omni 候选感知 adapter 和自由文本 observation | P0 | 音频/视频→Chat Completions→observation→下一主 LLM turn | 最小 TurnResponse |
 | Grider | MoodPresentationResolver | P0 | mood_profiles_v1、动画/猫耳组合映射与状态覆盖 | 动画资产、ear_actions_v1 |
 | Grider | BLE client、DOA 事件和 pose 映射 | P0 | 手机到底座闭环 | 固件协议 |
 | Grider | CameraX 按需图片/最长 10 秒视频 | P0 | 跟随 observation 闭环 | 专用模型接入 |
@@ -1118,7 +1106,7 @@ flowchart TD
 
 | 日期/阶段 | 目标 | 必须产出 |
 | --- | --- | --- |
-| 7/22 / Day 0 | 锁产品、角色、画布、模型接口、硬件协议 | 本文确认版、任务板、2856×1280 母版、最小 TurnResponse/PerceptionResult、Qwen 感知 adapter、猫娘 TTS contract、mood_profiles_v1、ear_actions_v1、硬件现状表 |
+| 7/22 / Day 0 | 锁产品、角色、画布、模型接口、硬件协议 | 本文确认版、任务板、2856×1280 母版、最小 TurnResponse、自由文本 observation、Qwen 感知 adapter、猫娘 TTS contract、mood_profiles_v1、ear_actions_v1、硬件现状表 |
 | 7/23 / Build Day 1 | 软件和资产骨架，屏幕长按第一轮闭环 | 主舞台、剪影/显现、循环状态机、idle/listen/talk、长按→主 LLM JSON→猫娘声线 TTS、BLE PING |
 | 7/24 / Build Day 2 | 按需传感器、萌萌魔法、转向和猫耳集成 | 麦克风/摄像头路由、四段预录 cue、跟随 observation/重试、左中右定位、耳朵 pose |
 | 7/25 / Build Day 3 | 隐私门控、兜底、全链路稳定 | P0 全通、Demo mode、断网/权限/无 BLE 降级、三次连续彩排、备用录屏 |
@@ -1137,7 +1125,7 @@ flowchart TD
 | 7/24 上午 | CameraX + Qwen3.5-Omni 候选感知服务 | 最长 10 秒跟随视频→Chat Completions→最小 observation→主 LLM 下一轮 | 视频不稳先降单张图片，协议保持不变 |
 | 7/24 下午 | 左中右定位 + 转向 | 5 次测试至少 4 次进入正确扇区 | 不达标则使用三扇区预设和更高阈值，停止连续跟踪 |
 | 7/24 晚上 | 四段魔法、BLE 猫耳和总集成 | 选好饮料→长按→询问心情与选择→闲聊→四段 cue/观察→最终 JSON 结束 | 猫耳异常不得阻塞 App；底座必须安全 STOP |
-| 7/25 上午 | Demo mode、安静模式和隐私/次数门控 | mock turn/observation；相机/麦克风指示与取消；12 turn/8 camera/240 秒上限 | P0 不稳则砍表情长尾，不删协议主链 |
+| 7/25 上午 | Demo mode、安静模式和隐私/次数门控 | mock turn/observation；相机/麦克风指示与取消；20 turn/15 camera/240 秒上限 | P0 不稳则砍表情长尾，不删协议主链 |
 | 7/25 下午 | 故障注入和连续彩排 | 断网、非法 JSON、Qwen 感知超时、猫娘 TTS 超时、权限拒绝、BLE 断连均可闭环 | 两处以上断点则继续 cut P1 和复杂动画 |
 | 7/25 晚上 | 冻结、录屏、打包 | APK、稳定版固件、资产包、完整备用视频 | 20:00 后 No new features |
 | 7/26 全天 | 压测、讲稿、设备整理 | 最终包、备份包、校准表、现场 SOP | 只允许 bug fix、参数和文案微调 |
@@ -1185,7 +1173,7 @@ flowchart TD
 - 底座、独立电源、稳定版固件 bin 和上一稳定版 bin。
 - 备用 ESP32、麦克风模块、舵机、电源模块、线材和固定件。
 - 螺丝刀、胶带/扎带、备用螺丝和防滑垫。
-- 离线本地音频、mock TurnResponse/PerceptionResult、完整 Demo 录屏。
+- 离线本地音频、mock TurnResponse/Omni observation、完整 Demo 录屏。
 - 打印版校准表、BLE 地址/配对步骤和 60 秒故障处理表。
 
 ---
@@ -1214,14 +1202,14 @@ flowchart TD
 | 魔法 | 播放与观察 | `PlayingMagicAudio` 位于角色回复和采集之间；cue 播完才同时打开麦克风和 1 至 10 秒视频 |
 | 魔法 | 重试 | observation 未确认跟随时，下一轮鼓励并选择同一 `magic_audio`；确认后才推进 |
 | 传感器 | 最小字段 | 只使用 `mic_seconds`、`camera`、`camera_seconds` 和一个合并后的 `prompt`；结束轮 `next_input=null` |
-| ASR 接口 | 语音闭环 | TTS 完成→打开麦克风→OpenAI-compatible Chat Completions→最小 PerceptionResult→主 LLM 下一轮回复 |
-| 视频接口 | 跟随闭环 | JSON 请求 1~10 秒视频/图片→同一 Chat Completions 感知 adapter→最小 PerceptionResult→主 LLM |
+| ASR 接口 | 语音闭环 | TTS 完成→打开麦克风→OpenAI-compatible Chat Completions→自由文本 observation→主 LLM 下一轮回复 |
+| 视频接口 | 跟随闭环 | JSON 请求 1~10 秒视频/图片→同一 Chat Completions 感知 adapter→自由文本 observation→主 LLM |
 | 感知候选模型 | 媒体 smoke test | Qwen3.5-Omni 候选部署的短音频、单图、最长 10 秒视频分别返回可通过 Schema 校验的 observation |
 | 专用模型 | 职责隔离 | 只返回事实 observation，不生成角色回复、动画或硬件命令 |
 | 猫娘 TTS | 独立声线 | `reply` 由单独训练的猫娘声线服务合成；感知模型不生成或提供播放音频 |
 | 猫娘 TTS | 降级 | 声线服务超时后退预录猫娘 WAV，再失败则只显示字幕，不得切换到其他声线 |
 | Conversation | 结束 | `end=true`、`magic_audio=null` 且 `next_input=null` 后停止采集、清理媒体，并立即回到带指纹的剪影待机 |
-| Conversation | 本地上限 | 第 12 turn、第 8 次相机采集或 240 秒时拒绝新采集并安全收尾 |
+| Conversation | 本地上限 | 第 20 turn、第 15 次相机采集或 240 秒时拒绝新采集并安全收尾 |
 | AI | 非法 Schema | 非法字段、多句 reply 或缺失 `next_input.prompt` 被拒绝并走本地 Turn JSON |
 | 静音 | quiet | 用户要求安静后不再播放 TTS |
 | fallback | 断网 | 能返回一句本地收尾并结束 conversation，不生成饮料名称 |
@@ -1279,7 +1267,7 @@ flowchart TD
 | BLE 掉线 | 高 | 中 | Grider/七月雨 | 演示前配对、自动重连、动作失败不阻塞会话 |
 | 双模型累计延迟/非法 JSON | 中 | 高 | Grider | 每段 8 秒硬超时、双重 schema、failed observation、本地 Turn JSON |
 | “OpenAI-compatible”端点的音频/视频格式不一致 | 中 | 高 | Grider | `PerceptionProviderAdapter` 隔离差异；对目标部署做音频/单图/最长 10 秒视频 smoke test；模型 ID 配置化 |
-| 主 LLM 反复请求传感器 | 中 | 高 | Grider | 12 turn/8 camera/240 秒本地上限；结束轮强制关闭传感器 |
+| 主 LLM 反复请求传感器 | 中 | 高 | Grider | 20 turn/15 camera/240 秒本地上限；结束轮强制关闭传感器 |
 | 主 LLM 跳过 cue 或失败后推进 | 中 | 高 | Grider/Malia | system prompt 冻结顺序/重试规则；history 保留 `magic_audio` 和 observation；离线故事覆盖失败重试 |
 | 预录魔法 WAV 缺失或不可播放 | 低 | 高 | Grider/Malia | 四个 canonical asset ID、构建时 WAV 头测试、共用音频 owner、失败安全收尾 |
 | perception prompt 越权或过宽 | 中 | 高 | Grider/Malia | 单个 prompt 长度限制、不可覆盖 system instruction、无工具权限 |
@@ -1306,7 +1294,7 @@ flowchart TD
 | 机械抖动 | 电源不足、角度越界 | 断开电机电源，不能反复重试 |
 | 猫娘 TTS 无声/声线不对 | 声线服务、模型/voice 配置、网络或播放冲突 | 检查冻结配置；切本地 WAV + 字幕；安静模式可直接继续 |
 | Camera 不可用 | 权限、前摄占用或视频采集失败 | 返回 failed observation；标准 Demo 降为单张图或预录 observation |
-| 现场网络不可用 | Wi-Fi/网关故障 | 启用 offline demo：mock Turn JSON + mock PerceptionResult + 本地 WAV |
+| 现场网络不可用 | Wi-Fi/网关故障 | 启用 offline demo：mock Turn JSON + mock Omni observation + 本地 WAV |
 
 ---
 
@@ -1317,7 +1305,7 @@ flowchart TD
 | 类别 | 内容 | Owner | P0 |
 | --- | --- | --- | --- |
 | Android | APK、安装说明、演示/安静/离线配置、权限 SOP | Grider | 必须 |
-| Gateway | 主 LLM、OpenAI-compatible Chat Completions 感知 adapter、猫娘 TTS provider、最小 TurnResponse/PerceptionResult 校验、prompt 门控和 fallback | Grider | 必须 |
+| Gateway | 主 LLM、OpenAI-compatible Chat Completions 感知 adapter、猫娘 TTS provider、最小 TurnResponse 校验、observation 适配、prompt 门控和 fallback | Grider | 必须 |
 | Firmware | ESP32 源码、编译参数、固件 bin、BLE 协议、`ear_actions_v1` 动作表 | 七月雨 | 必须 |
 | Hardware | BOM、接线图、舵机/转向校准表、装配和安全说明 | 七月雨 | 必须 |
 | Assets | 头部母版、分层源文件、PNG 包、manifest、资产版本记录 | 本质糕手 | 必须 |

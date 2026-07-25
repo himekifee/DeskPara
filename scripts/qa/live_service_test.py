@@ -83,6 +83,7 @@ class SchemaClassificationTest(unittest.TestCase):
             "mood": "neutral",
             "end": False,
             "speak": True,
+            "ear_action": None,
             "magic_audio": None,
             "next_input": {
                 "mic_seconds": 1,
@@ -112,6 +113,7 @@ class SchemaClassificationTest(unittest.TestCase):
             "mood": "neutral",
             "end": True,
             "speak": True,
+            "ear_action": None,
             "magic_audio": None,
             "next_input": None,
             "extra": True,

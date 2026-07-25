@@ -22,7 +22,18 @@ jq -jcn \
     --arg system_prompt "SYNTHETIC_SYSTEM_PROMPT_NON_USER_V1" \
     --arg history '{"classification":"synthetic_non_user","events":[{"type":"SCREEN_HOLD_COMPLETED"}]}' \
     --slurpfile schema "$SCHEMA_ROOT/turn-response-v1.schema.json" \
-    '{model:$model,messages:[{role:"system",content:$system_prompt},{role:"user",content:$history}],response_format:{type:"json_schema",json_schema:{name:"turn_response",strict:true,schema:$schema[0]}},stream:false}' \
+    'def project_schema:
+       with_entries(
+         select(.key as $key | ["type","properties","required","additionalProperties","enum","anyOf","$ref","$defs","items","prefixItems","minimum","maximum","exclusiveMinimum","exclusiveMaximum","multipleOf"] | index($key))
+         | if .key == "properties" or .key == "$defs" then
+             .value |= with_entries(.value |= project_schema)
+           elif .key == "anyOf" or .key == "prefixItems" then
+             .value |= map(if type == "object" then project_schema else . end)
+           elif (.key == "items" or .key == "additionalProperties") and (.value | type) == "object" then
+             .value |= project_schema
+           else . end
+       );
+     {model:$model,messages:[{role:"system",content:$system_prompt},{role:"user",content:$history}],response_format:{type:"json_schema",json_schema:{name:"turn_response",strict:true,schema:($schema[0] | project_schema)}},stream:false}' \
     >"$REQUEST_ROOT/main-request.json"
 
 write_perception() {
@@ -36,7 +47,6 @@ write_perception() {
         --arg image_data "$image_data" \
         --arg video_data "$video_data" \
         --argjson media_parts "$media_parts" \
-        --slurpfile schema "$SCHEMA_ROOT/perception-result-v1.schema.json" \
         '($media_parts | map(
           if . == "audio" then
             {type:"input_audio",input_audio:{data:("data:audio/wav;base64," + $audio_data),format:"wav"}}

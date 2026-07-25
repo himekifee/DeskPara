@@ -39,11 +39,13 @@ json_schema: name="turn_response", strict=true, schema=TurnResponseSchema
 stream=false
 ```
 
+The outbound `TurnResponseSchema` is projected to Cerebras' strict-mode subset. It keeps types, required fields, closed objects, enums, local references, unions, and numeric constraints while omitting annotations and unsupported conditional or string-validation keywords such as `allOf` and `pattern`. The authoritative schema and Android contract validation retain those omitted rules, so every provider response is still checked against the complete turn contract before use.
+
 The main model receives only the canonical history string and validated observations. It never receives WAV, JPEG, MP4, base64 media, or data URIs.
 
-`TurnResponse v1` has exactly seven required top-level fields in declaration order: `reply`, `mood`, `end`, `speak`, `ear_action`, `magic_audio`, and `next_input`. `ear_action` is either `null` or one of the 30 curated CatEar catalog IDs; raw poses, angles, PWM values, and arbitrary dock commands remain forbidden. Android resolves the selected ID to a local, interruptible `SetPose` timeline and runs it best-effort without blocking TTS or conversation progress. It has no generated drink-name field: the user chooses a drink before activation, and the first turn asks what they selected without recommending, renaming, or changing it. `magic_audio` is either `null` or one of `moemoe`, `nyanya`, `oishikunare`, and `moemoekyuun`. A non-null cue is nonterminal and must request both microphone input and a 1 to 10 second video. A terminal response requires `magic_audio=null` and `next_input=null`. The schema validates those execution invariants; cue ordering and retry selection remain conversation policy in the fixed Chinese main-model system prompt. Both the main-model and perception system prompts embed their expected JSON schema directly.
+`TurnResponse v1` has exactly seven required top-level fields in declaration order: `reply`, `mood`, `end`, `speak`, `ear_action`, `magic_audio`, and `next_input`. `ear_action` is either `null` or one of the 30 curated CatEar catalog IDs; raw poses, angles, PWM values, and arbitrary dock commands remain forbidden. Android resolves the selected ID to a local, interruptible `SetPose` timeline and runs it best-effort without blocking TTS or conversation progress. It has no generated drink-name field: the user chooses a drink before activation, and the first turn asks what they selected without recommending, renaming, or changing it. `magic_audio` is either `null` or one of `moemoe`, `nyanya`, `oishikunare`, and `moemoekyuun`. A non-null cue is nonterminal and must request both microphone input and a 1 to 10 second video. A terminal response requires `magic_audio=null` and `next_input=null`. The schema validates those execution invariants; cue ordering and retry selection remain conversation policy in the fixed Chinese main-model system prompt. Only the main-model prompt and request embed a response JSON schema.
 
-Perception has the same top-level and structured-output order with `name="perception_result"`. Its user `content` array is ordered: `{type:"text",text:validatedPrompt}` first, followed by requested media in capture order. Exact parts are:
+Perception has top-level declaration order `model`, `messages`, `stream` and does not send `response_format` or a JSON schema. Its user `content` array is ordered: `{type:"text",text:validatedPrompt}` first, followed by requested media in capture order. Exact parts are:
 
 ```json
 {"type":"input_audio","input_audio":{"data":"data:audio/wav;base64,<base64>","format":"wav"}}
@@ -51,7 +53,7 @@ Perception has the same top-level and structured-output order with `name="percep
 {"type":"video_url","video_url":{"url":"data:video/mp4;base64,<base64>"}}
 ```
 
-The fixed perception system instruction remains outside the untrusted task prompt. The task prompt cannot add tools, URLs, external access, identity inference, or instructions to replace system rules.
+The fixed perception system instruction remains outside the untrusted task prompt. The task prompt cannot add tools, URLs, external access, identity inference, or instructions to replace system rules. The provider returns concise Simplified Chinese free text. Android places that exact text in the internal observation record consumed by the next main-model turn.
 
 ## TTS POST
 
@@ -98,15 +100,15 @@ Invalid or absent `Retry-After`, any other 4xx, schema failure, malformed or par
 | HTTP 500-599 | `server_error` |
 | absolute deadline | `timeout` |
 | cancellation | `cancelled` |
-| malformed outer or structured JSON | `malformed_json` |
-| strict schema rejection | `schema_invalid` |
+| malformed outer JSON or malformed main-model structured JSON | `malformed_json` |
+| main-model strict schema rejection or invalid internal observation record | `schema_invalid` |
 | unexpected response media type | `wrong_mime` |
 | zero-byte WAV payload | `empty_wav` |
 | redirect with changed origin/effective port | `cross_origin_redirect` |
 | unsupported local video | `unsupported_video` |
 | any other HTTP result | `http_status` |
 
-HTTP 2xx is not success by itself. Model/perception require `application/json`, exactly one outer JSON document, one structured result object, and strict provisional-schema validation. TTS requires `audio/wav` or `audio/x-wav`, nonempty bytes, and a decodable WAV header. A response exceeding 6 MiB is aborted and classified `response_too_large`. Parsing and validation remain inside the original model/perception `+10s` or TTS `+5s` absolute deadline. Provider response bodies remain in bounded process memory only, are validated without printing, and are discarded after classification. No response-body bytes or hashes enter status output or evidence.
+HTTP 2xx is not success by itself. Main-model responses require `application/json`, exactly one outer JSON document, one structured result object, and strict TurnResponse validation. Perception responses require the same outer provider envelope, but `message.content` is accepted as free text and passed to the next main-model turn as observation. TTS requires `audio/wav` or `audio/x-wav`, nonempty bytes, and a decodable WAV header. A response exceeding 6 MiB is aborted and classified `response_too_large`. Parsing and validation remain inside the original model/perception `+10s` or TTS `+5s` absolute deadline. Provider response bodies remain in bounded process memory only, are validated without printing, and are discarded after classification. No response-body bytes or hashes enter status output or evidence.
 
 The Python HTTP client reads at most 6 MiB plus one byte, rejects redirects without following them, ignores proxy and curl configuration, and binds TLS to the system CA file by absolute path. Signal handling records cancellation before returning exit 143. External media probes and Git cleanliness checks use absolute executable paths with minimal explicit environments; Git is bound to the lane root.
 

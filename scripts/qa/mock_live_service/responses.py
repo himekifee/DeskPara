@@ -56,6 +56,11 @@ def structured_response(content: StructuredContent) -> bytes:
     return json.dumps(envelope, ensure_ascii=True, separators=(",", ":")).encode()
 
 
+def text_response(content: str) -> bytes:
+    envelope = {"choices": [{"message": {"content": content}}]}
+    return json.dumps(envelope, ensure_ascii=True, separators=(",", ":")).encode()
+
+
 def successful_response(request_body: bytes, wav_file: Path) -> SyntheticResponse:
     if b'"name":"turn_response"' in request_body:
         content: TurnContent = {
@@ -68,14 +73,11 @@ def successful_response(request_body: bytes, wav_file: Path) -> SyntheticRespons
             "next_input": None,
         }
         return SyntheticResponse(200, "application/json", structured_response(content))
-    if b'"name":"perception_result"' in request_body:
-        perception: PerceptionContent = {
-            "status": "ok",
-            "observation": "SYNTHETIC_NON_USER_OBSERVATION",
-            "confidence": 1.0,
-        }
+    if any(media_type in request_body for media_type in (b'"type":"input_audio"', b'"type":"image_url"', b'"type":"video_url"')):
         return SyntheticResponse(
-            200, "application/json", structured_response(perception)
+            200,
+            "application/json",
+            text_response("SYNTHETIC_NON_USER_OBSERVATION"),
         )
     if request_body.startswith(b'{"input":'):
         return SyntheticResponse(200, "audio/wav", wav_file.read_bytes())

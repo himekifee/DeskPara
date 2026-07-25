@@ -18,32 +18,32 @@
     {
       "kind": "main",
       "path": "fixtures/requests/main-request.json",
-      "sha256": "a2887efddfc2fa82bb8e45a7301fb20fa495745c4fe266b437e7868bd2a0df81",
-      "bytes": 3807
+      "sha256": "b5b1af34ce0ae05b98bf084b6845106f022d668b30a3c54587335be19649d375",
+      "bytes": 1627
     },
     {
       "kind": "perception_audio",
       "path": "fixtures/requests/perception-audio-request.json",
-      "sha256": "5e8100514383659518e6393b4f31f0aaed80ebc97f5481d899f273333edbe7a8",
-      "bytes": 6287
+      "sha256": "f9c2abaa1ccf98975d57c230398b85a4b0679c8249d27e8430b6af5842360349",
+      "bytes": 5757
     },
     {
       "kind": "perception_image",
       "path": "fixtures/requests/perception-image-request.json",
-      "sha256": "d8707e818df594ff55c4a4de1472d32930dca1831497c4e1d5b8e7a1694e78fc",
-      "bytes": 1227
+      "sha256": "4baf0de8ceb0d2f580e45666cd0d3fef84ad7914c883eb8e577fec98db551541",
+      "bytes": 697
     },
     {
       "kind": "perception_video",
       "path": "fixtures/requests/perception-video-request.json",
-      "sha256": "cbabe16852dffc20c93700852c529d7ab35045944d9ca732600e301eac567984",
-      "bytes": 2999
+      "sha256": "9fae044954e6ff91bcddf923598b9a4a94ee2844d51f25b8662eb04d21b91dd2",
+      "bytes": 2469
     },
     {
       "kind": "perception_audio_video",
       "path": "fixtures/requests/perception-audio-video-request.json",
-      "sha256": "b5403642aefb1df753a6b86b59734485e212def8b52ae05df2ab6ef328f95da8",
-      "bytes": 8525
+      "sha256": "fb7847ed8a5648e7ad69538d36b02b342d7944684c532ce69347236a07bdcd75",
+      "bytes": 7995
     },
     {
       "kind": "tts",

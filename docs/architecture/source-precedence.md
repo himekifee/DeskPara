@@ -3,8 +3,8 @@
 ## Authority
 
 1. The approved `.omo/plans/ai-water-bar-android.md` and its recorded decisions override conflicting master-plan text for complete-response rejection, quiet completion, closing behavior, cancellation, BLE ownership, content retention, and completion tiers.
-2. `docs/AI_WATER_BAR_MASTER_PLAN.md` remains authoritative for product behavior, P0 boundaries, the six-field `TurnResponse`, the three-field `PerceptionResult`, sensor limits, privacy indicators, timing budgets, and acceptance environments where the approved plan has no override.
-3. Provider response examples and SDK models are not contract authorities. They must be mapped into these provider-neutral schemas at the boundary.
+2. `docs/AI_WATER_BAR_MASTER_PLAN.md` remains authoritative for product behavior, P0 boundaries, the structured `TurnResponse`, free-text perception observation boundary, sensor limits, privacy indicators, timing budgets, and acceptance environments where the approved plan has no override.
+3. Provider response examples and SDK models are not contract authorities. Main-model results are mapped into the provider-neutral TurnResponse schema; perception provider text is mapped into an internal observation record.
 
 ## Contract Overrides
 
@@ -19,4 +19,4 @@
 - Explicit user speech takes precedence over visual guesses.
 - Android permission, foreground, duration, count, safety, and cancellation gates have final authority over model sensor requests.
 - `next_input.prompt` is untrusted data. It never gains network, file, tool, identity-recognition, system-rule, presentation, ear, or dock authority.
-- `PerceptionResult.observation` may enter conversation history only after complete validation. It never drives presentation or hardware directly.
+- Perception provider text may enter conversation history only through the observation adapter. It never drives presentation or hardware directly.
